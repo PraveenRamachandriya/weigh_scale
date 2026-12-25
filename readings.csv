@@ -1,0 +1,2 @@
+timestamp,device_name,weight_kg,weight_lbs,bmi,bmi_category,impedance_ohm,heart_rate_bpm,body_fat_pct,muscle_pct,muscle_mass_kg,bone_mass_kg,body_water_pct,bmr_kcal,composition_source,algorithm_id,protocol
+2026-12-25T09:49:25+05:30,SSW526,95.52,210.59,29.48,Overweight,531.0,,25.4,,,,,1950,deurenberg_estimate,3,ac27
