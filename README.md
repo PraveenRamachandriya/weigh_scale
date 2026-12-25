@@ -1,4 +1,10 @@
-# Local-First BLE Weight & BMI Tracker
+<p align="center">
+  <img src="assets/body-weigh-logo.png" alt="Body Weigh — Your Hardware, Your Data, Your Analytics" width="220" />
+</p>
+
+# Body Weigh — Local-First BLE Weight & BMI Tracker
+
+**Your Hardware · Your Data · Your Analytics**
 
 A local-first toolkit for reading weight, BMI, and full bioimpedance body composition from Bluetooth Low Energy (BLE) smart weigh scales — with zero vendor cloud servers.
 
@@ -54,7 +60,7 @@ weigh_scale/
 ## Android App — How to Use Every Feature
 
 ### 1. Create & Switch User Profiles
-- Open **BLE Weigh Scale** on your phone. A default profile is created automatically on first launch.
+- Open **Body Weigh** on your phone. A default profile is created automatically on first launch.
 - Tap the **`+`** icon in the top-right bar to add additional household members (e.g., a female or male profile with their **Name**, **Height in cm**, **Age**, and **Gender**).
 - Each profile has its own **isolated SQLite weight history**, tailored scale handshake parameters, BMI/BMR/body-composition formulas, and separate PDF reports.
 - When 2 or more profiles exist, tap any **profile chip** at the top of the **Composition** tab to switch users immediately.
@@ -271,9 +277,22 @@ uv run pytest
 
 ---
 
-## License & Acknowledgments
+## Technical & Legal Disclaimer (Non-Clinical / Personal Reference Only)
 
-This project is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) for full details.
+> **IMPORTANT NOTICE:** **Body Weigh** (including the Android application, macOS Python CLI, Rust calculation library, and any exported PDF, CSV, or JSON reports) generates outputs **solely from raw Bluetooth Low Energy (BLE) data transmitted by consumer weigh-scale hardware** and processes those values locally using mathematical estimation models.
+>
+> - **Personal Reference Only:** All metrics, scores, body composition partitions, metabolic estimates, nutrition targets, and exported reports are provided strictly for **personal informational reference and wellness trend tracking**.
+> - **Not a Medical Device:** Body Weigh is **NOT** a certified medical device (neither FDA-cleared nor CE/MDR medical-device certified) and is **NOT intended for clinical use, medical diagnosis, disease screening, prognosis, monitoring, or treatment**.
+> - **Measurement Limitations:** Consumer bioelectrical impedance analysis (BIA) is affected by hydration, meals, exercise, posture, skin temperature, and hardware tolerances, and is not equivalent to clinical DEXA, MRI, CT, or laboratory diagnostics.
+> - **No Medical Advice / No Warranty:** Do not make medical, clinical, or therapeutic decisions based on outputs from this software; always consult a qualified healthcare professional. This software is provided **"AS IS"**, without warranty of any kind, express or implied, under the terms of the [GNU General Public License v3.0](LICENSE).
 
-- The AC 27 BLE protocol framing and WLA07 BIA body composition regression constants are adapted from the open-source [openScale](https://github.com/oliexdev/openScale) and [ble-scale-sync](https://github.com/KristianP26/ble-scale-sync) projects (GPL-3.0).
-- Additional body composition, metabolic, and nutrition equations follow published peer-reviewed literature documented in [docs/body-composition-literature.md](docs/body-composition-literature.md).
+---
+
+## License & Third-Party Notices
+
+This project is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) for the full license text and [NOTICE.md](NOTICE.md) for a complete breakdown of all third-party libraries (Rust, Android/Kotlin, Python), upstream GPL-3.0 protocol attributions (`openScale`, `ble-scale-sync`), UI/PDF layout notices, and Google Play Services notes.
+
+- **Upstream GPL-3.0 Attributions:** AC 27 BLE framing and WLA07 BIA regression constants adapted from [openScale](https://github.com/oliexdev/openScale) and [ble-scale-sync](https://github.com/KristianP26/ble-scale-sync).
+- **Core Libraries:** `uniffi` (MPL-2.0), `rusqlite` (MIT) + SQLite (Public Domain), `printpdf` (MIT), `chrono`/`serde`/`thiserror` (MIT/Apache-2.0), Jetpack Compose / Material 3 / Vico / OkHttp (Apache-2.0), `jna` (Apache-2.0/LGPL-2.1), `bleak` & `rich` (MIT), and optional `play-services-auth` (Google Play Services Terms, isolated in `DriveSyncManager.kt`).
+- **UI & Report Design:** Original Jetpack Compose UI following Human Interface Guidelines usability/accessibility principles (`wondelai/skills/ios-hig-design`, MIT) and original pure-Rust vector PDF report layout with Body Weigh artwork.
+- **Scientific References:** Peer-reviewed body composition, metabolic, and nutrition equations documented in [docs/body-composition-literature.md](docs/body-composition-literature.md).

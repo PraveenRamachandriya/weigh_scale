@@ -3,7 +3,9 @@ package com.example.weightscale
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,6 +89,7 @@ class MainActivity : ComponentActivity() {
 
         val uiPrefs = getSharedPreferences("weight_scale_ui_prefs", MODE_PRIVATE)
         isDarkTheme = uiPrefs.getBoolean("is_dark_theme", false)
+        applySystemBars(isDarkTheme)
 
         dbPath = File(filesDir, "weight_scale.db").absolutePath
         initDatabase(dbPath)
@@ -146,6 +149,7 @@ class MainActivity : ComponentActivity() {
                 onToggleTheme = {
                     isDarkTheme = !isDarkTheme
                     uiPrefs.edit().putBoolean("is_dark_theme", isDarkTheme).apply()
+                    applySystemBars(isDarkTheme)
                 },
                 onSelectTimeframe = { tf ->
                     selectedTimeframe = tf
@@ -191,6 +195,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applySystemBars(dark: Boolean) {
+        enableEdgeToEdge(
+            statusBarStyle = if (dark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            },
+            navigationBarStyle = if (dark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            },
+        )
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         bleManager.stop()
@@ -222,7 +247,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val outDir = File(cacheDir, "exports").apply { mkdirs() }
                 val safeName = activeProfile.name.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
-                val outFile = File(outDir, "ssw526_${safeName}_report.pdf")
+                val outFile = File(outDir, "body_weigh_${safeName}_report.pdf")
                 exportProfilePdf(
                     dbPath = dbPath,
                     profileId = activeProfile.id,
@@ -242,7 +267,7 @@ class MainActivity : ComponentActivity() {
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    startActivity(Intent.createChooser(shareIntent, "Share Weight & BMI Report"))
+                    startActivity(Intent.createChooser(shareIntent, "Share Body Weigh Report"))
                 }
             } catch (exc: Exception) {
                 withContext(Dispatchers.Main) {

@@ -2,7 +2,7 @@
 
 This document details every body composition parameter implemented in [ble_parser.rs](file:///Users/praveen/Documents/weigh_scale/rust-core/src/ble_parser.rs) and displayed in the Jetpack Compose **Body Composition** UI, along with the peer-reviewed clinical and exercise-physiology literature supporting each equation.
 
-> **Clinical Note:** Consumer foot-to-foot single-frequency Bioelectrical Impedance Analysis (BIA) scales provide useful longitudinal trends, but are estimates rather than clinical diagnostic measurements (DEXA / MRI / isotope dilution). Hydration, recent meals, exercise, and skin temperature affect raw impedance.
+> **Technical & Legal Disclaimer (Non-Clinical / Personal Reference Only):** All outputs produced by **Body Weigh** are generated strictly from Bluetooth Low Energy (BLE) data transmitted by consumer weigh-scale hardware and computed locally for **personal informational reference only**. This software is **not a certified medical device** and must **not** be used for clinical diagnosis, medical evaluation, or treatment decisions. Consumer foot-to-foot single-frequency Bioelectrical Impedance Analysis (BIA) scales are affected by hydration, recent meals, exercise, posture, and skin temperature, and are not equivalent to clinical DEXA, MRI, or isotope dilution diagnostics. Always consult a qualified healthcare professional. Provided "AS IS" without warranty of any kind under GNU GPL v3.0.
 
 ---
 

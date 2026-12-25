@@ -9,6 +9,11 @@ wheels/
 # Virtual environments
 .venv
 
+# Local reference templates & personal readings (never commit)
+template/
+readings*.csv
+readings*.jsonl
+
 # Rust & Android build outputs
 rust-core/target/
 android-app/.gradle/
