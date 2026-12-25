@@ -1,0 +1,24 @@
+[package]
+name = "weight-scale-core"
+version = "0.1.0"
+edition = "2021"
+description = "Local-first Rust core for SSW526 BLE weight & BMI tracking (UniFFI + SQLite + PDF)"
+
+[lib]
+name = "weight_scale_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+printpdf = "0.7"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uniffi = { version = "0.28", features = ["cli"] }
+
+[dev-dependencies]
+tempfile = "3"
