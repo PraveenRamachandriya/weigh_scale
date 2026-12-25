@@ -15,13 +15,21 @@ from weigh_scale.metrics import (
     classify_bmi,
     compute_wla07,
 )
+from types import SimpleNamespace
+
+from weigh_scale.ble import match_scale_advertisement
+from weigh_scale.protocol import AC27_COMPANY_ID, SERVICE_UUID
 from weigh_scale.storage import (
+    PairedDevice,
     append_reading_csv,
     append_reading_jsonl,
     default_csv_for_user,
     list_saved_profiles,
+    load_paired_device,
     load_profile,
     profile_path_for_user,
+    remove_paired_device,
+    save_paired_device,
     save_profile,
 )
 
@@ -136,3 +144,46 @@ def test_named_multi_user_profiles_and_separate_csv(tmp_path: Path) -> None:
     listed = list_saved_profiles(profiles_dir=profiles_dir, default_path=default_path)
     labels = [label for label, _, _ in listed]
     assert labels == ["default", "Priya"]
+
+
+def test_paired_device_storage_and_matching(tmp_path: Path) -> None:
+    dev_path = tmp_path / "device.json"
+    paired = PairedDevice(
+        name="SSW526",
+        address="11111111-2222-3333-4444-555555555555",
+        mfg_company_id=AC27_COMPANY_ID,
+        mfg_payload_hex="FFEEDDCCBB",
+        service_uuids=(SERVICE_UUID,),
+    )
+    save_paired_device(paired, dev_path)
+    loaded = load_paired_device(dev_path)
+    assert loaded is not None
+    assert loaded.name == "SSW526"
+    assert loaded.address == paired.address
+    assert loaded.mfg_payload_hex == "FFEEDDCCBB"
+    assert loaded.paired_at != ""
+
+    # Matches same CoreBluetooth UUID
+    same_addr = SimpleNamespace(name="SSW526", address=paired.address)
+    adv_empty = SimpleNamespace(local_name="SSW526", service_uuids=[SERVICE_UUID], manufacturer_data={})
+    assert match_scale_advertisement(same_addr, adv_empty, paired=loaded) is not None
+
+    # Matches rotated CoreBluetooth UUID via 0x27AC manufacturer payload
+    rotated_addr = SimpleNamespace(name="SSW526", address="AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")
+    adv_mfg = SimpleNamespace(
+        local_name="SSW526",
+        service_uuids=[SERVICE_UUID],
+        manufacturer_data={AC27_COMPANY_ID: bytes.fromhex("FFEEDDCCBB")},
+    )
+    assert match_scale_advertisement(rotated_addr, adv_mfg, paired=loaded) is not None
+
+    # Rejects an unrelated SSW526 when paired
+    other_adv = SimpleNamespace(
+        local_name="SSW526",
+        service_uuids=[SERVICE_UUID],
+        manufacturer_data={AC27_COMPANY_ID: bytes.fromhex("0102030405")},
+    )
+    assert match_scale_advertisement(rotated_addr, other_adv, paired=loaded) is None
+
+    assert remove_paired_device(dev_path) is True
+    assert load_paired_device(dev_path) is None

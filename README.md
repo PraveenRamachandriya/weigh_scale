@@ -1,6 +1,6 @@
-# Dr Trust Legend 526 (`SSW526`) macOS BLE Weight & BMI Reader
+# `SSW526` macOS BLE Weight & BMI Reader
 
-Python CLI (built with `uv` + `bleak`) to connect a MacBook via macOS CoreBluetooth to a **Dr Trust Legend 526 (`SSW526`)** smart body composition scale and capture **weight**, **BMI**, and **bioimpedance body composition** (body fat %, muscle %, bone mass, body water %, BMR).
+Python CLI (built with `uv` + `bleak`) to connect a MacBook via macOS CoreBluetooth to an **`SSW526`** smart body composition scale and capture **weight**, **BMI**, and **bioimpedance body composition** (body fat %, muscle %, bone mass, body water %, BMR).
 
 ## Protocol Support
 
@@ -22,7 +22,19 @@ uv sync
 
 ## Usage
 
-### 1. Save user profiles (supports multiple users with separate CSV files)
+### 1. Pair your scale once (stored locally outside the repo)
+
+Step on the scale to wake it, then run:
+```bash
+uv run weigh-scale pair
+```
+This verifies the `0xFFB0` GATT service and saves your scale's local CoreBluetooth ID and `0x27AC` identifier in `~/.config/weigh-scale/device.json` (never committed to git). To view or clear it:
+```bash
+uv run weigh-scale pair --show
+uv run weigh-scale pair --unpair
+```
+
+### 2. Save user profiles (supports multiple users with separate CSV files)
 
 Default user:
 ```bash
@@ -39,7 +51,7 @@ List all saved profiles:
 uv run weigh-scale profile --list
 ```
 
-### 2. Weigh in and get Weight + BMI + Body Composition
+### 3. Weigh in and get Weight + BMI + Body Composition
 
 Step on the scale (barefoot if you want body fat / water / muscle / bone via impedance) and run:
 
@@ -60,16 +72,17 @@ Useful flags:
 - `--jsonl <path>` — append weigh-in as JSON Lines
 - `--json` — print machine-readable JSON to stdout
 - `--continuous` — keep listening for back-to-back weigh-ins
-- `--mac 98:F6:7A:01:FF:1D` — match a specific scale MAC via its `0x27AC` advertisement payload
+- `--mac AA:BB:CC:DD:EE:FF` — match a specific scale MAC via its `0x27AC` advertisement payload
+- `--ignore-paired` — ignore `~/.config/weigh-scale/device.json` and connect to any advertising `SSW526` scale
 - `--debug` — print every raw BLE hex notification frame
 
-### 3. Scan nearby BLE devices
+### 4. Scan nearby BLE devices
 
 ```bash
 uv run weigh-scale scan --all
 ```
 
-### 4. Inspect GATT services & raw hex frames (for troubleshooting)
+### 5. Inspect GATT services & raw hex frames (for troubleshooting)
 
 ```bash
 uv run weigh-scale inspect --handshake --height 175 --age 30 --gender male

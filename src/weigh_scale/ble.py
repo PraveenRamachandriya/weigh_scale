@@ -1,4 +1,4 @@
-"""macOS-compatible BLE scanner and GATT client for Dr Trust SSW526 (bleak)."""
+"""macOS-compatible BLE scanner and GATT client for SSW526 (bleak)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 
 from weigh_scale.metrics import UserProfile, WeighInResult, build_weigh_in_result
+from weigh_scale.storage import PairedDevice
 from weigh_scale.protocol import (
     AC02_COMPANY_ID,
     AC27_COMPANY_ID,
@@ -49,14 +50,17 @@ def match_scale_advertisement(
     target_name: str | None = DEFAULT_DEVICE_NAME,
     target_mac: str | None = None,
     target_address: str | None = None,
+    paired: PairedDevice | None = None,
 ) -> str | None:
     """Return a human-readable match reason if the advertisement belongs to the scale."""
     name = adv.local_name or device.name or ""
     uuids = {u.lower() for u in (adv.service_uuids or [])}
     mfg = adv.manufacturer_data or {}
 
-    if target_address and device.address.lower() == target_address.lower():
-        return f"address={device.address}"
+    if target_address:
+        if device.address.lower() == target_address.lower():
+            return f"address={device.address}"
+        return None
 
     if target_mac:
         if device.address.lower() == target_mac.lower():
@@ -66,6 +70,16 @@ def match_scale_advertisement(
             if payload and mac_matches_mfg_payload(target_mac, payload):
                 return f"mfg 0x{cid:04X} MAC echo"
         # If user explicitly passed --mac, do not match unrelated scales
+        return None
+
+    if paired is not None:
+        if device.address.lower() == paired.address.lower():
+            return f"paired ({paired.name})"
+        if paired.mfg_company_id is not None and paired.mfg_payload_hex:
+            payload = mfg.get(paired.mfg_company_id)
+            expected = bytes.fromhex(paired.mfg_payload_hex)
+            if payload and len(payload) >= 5 and payload[: min(6, len(expected))] == expected[: min(6, len(expected))]:
+                return f"paired mfg 0x{paired.mfg_company_id:04X}"
         return None
 
     if target_name and target_name.lower() in name.lower():
@@ -83,12 +97,38 @@ def match_scale_advertisement(
     return None
 
 
+def discovered_to_paired(discovered: DiscoveredDevice) -> PairedDevice:
+    """Build a PairedDevice record from a discovered scale advertisement."""
+    mfg_cid: int | None = None
+    mfg_hex: str | None = None
+    for cid in (AC27_COMPANY_ID, AC02_COMPANY_ID):
+        if cid in discovered.manufacturer_data:
+            mfg_cid = cid
+            mfg_hex = discovered.manufacturer_data[cid][:6].hex().upper()
+            break
+    return PairedDevice(
+        name=discovered.name,
+        address=discovered.address,
+        mfg_company_id=mfg_cid,
+        mfg_payload_hex=mfg_hex,
+        service_uuids=discovered.service_uuids,
+    )
+
+
+async def verify_scale_connection(discovered: DiscoveredDevice) -> tuple[bool, bool]:
+    """Briefly connect to confirm service 0xFFB0 write/notify characteristics exist."""
+    async with BleakClient(discovered.device, timeout=15.0) as client:
+        write_char, notify_chars = _select_characteristics(client)
+        return write_char is not None, len(notify_chars) > 0
+
+
 async def scan_ble_devices(
     *,
     timeout: float = 10.0,
     target_name: str | None = DEFAULT_DEVICE_NAME,
     target_mac: str | None = None,
     target_address: str | None = None,
+    paired: PairedDevice | None = None,
 ) -> list[DiscoveredDevice]:
     """Scan for nearby BLE devices and flag any matching weigh scales."""
     found: dict[str, DiscoveredDevice] = {}
@@ -101,6 +141,7 @@ async def scan_ble_devices(
             target_name=target_name,
             target_mac=target_mac,
             target_address=target_address,
+            paired=paired,
         )
         found[device.address] = DiscoveredDevice(
             device=device,
@@ -131,6 +172,7 @@ async def find_scale(
     target_name: str | None = DEFAULT_DEVICE_NAME,
     target_mac: str | None = None,
     target_address: str | None = None,
+    paired: PairedDevice | None = None,
 ) -> DiscoveredDevice | None:
     """Scan continuously until the target weigh scale advertises or timeout expires."""
     hit: asyncio.Future[DiscoveredDevice] = asyncio.get_running_loop().create_future()
@@ -144,6 +186,7 @@ async def find_scale(
             target_name=target_name,
             target_mac=target_mac,
             target_address=target_address,
+            paired=paired,
         )
         if reason is not None:
             name = adv.local_name or device.name or DEFAULT_DEVICE_NAME

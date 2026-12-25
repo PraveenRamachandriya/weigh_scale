@@ -1,7 +1,7 @@
 [project]
 name = "weigh-scale"
 version = "0.1.0"
-description = "Connect a MacBook to a Dr Trust Legend 526 (SSW526) BLE weigh scale for weight, BMI, and body composition"
+description = "Connect a MacBook to an SSW526 BLE weigh scale for weight, BMI, and body composition"
 authors = [
     { name = "praveen", email = "42156865+PraveenRamachandriya@users.noreply.github.com" }
 ]

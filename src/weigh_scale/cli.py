@@ -1,4 +1,4 @@
-"""Command-line interface for connecting a MacBook to the Dr Trust SSW526 scale."""
+"""Command-line interface for connecting a MacBook to the SSW526 scale."""
 
 from __future__ import annotations
 
@@ -13,22 +13,29 @@ from rich.panel import Panel
 from rich.table import Table
 
 from weigh_scale.ble import (
+    discovered_to_paired,
     find_scale,
     inspect_scale_gatt,
     read_weigh_in,
     scan_ble_devices,
+    verify_scale_connection,
 )
 from weigh_scale.metrics import UserProfile, WeighInResult
 from weigh_scale.protocol import DEFAULT_DEVICE_NAME, EventKind, ScaleEvent
 from weigh_scale.storage import (
     DEFAULT_CSV_PATH,
+    DEFAULT_DEVICE_PATH,
     DEFAULT_PROFILE_PATH,
+    PairedDevice,
     append_reading_csv,
     append_reading_jsonl,
     default_csv_for_user,
     list_saved_profiles,
+    load_paired_device,
     load_profile,
     profile_path_for_user,
+    remove_paired_device,
+    save_paired_device,
     save_profile,
 )
 
@@ -141,13 +148,100 @@ async def _cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_paired_device(args: argparse.Namespace) -> PairedDevice | None:
+    if getattr(args, "ignore_paired", False) or args.mac or args.address:
+        return None
+    return load_paired_device(Path(args.device_file))
+
+
+async def _cmd_pair(args: argparse.Namespace) -> int:
+    device_path = Path(args.device_file)
+
+    if args.unpair:
+        if remove_paired_device(device_path):
+            console.print(f"[green]Unpaired scale (removed {device_path}).[/green]")
+        else:
+            console.print(f"[yellow]No paired scale found at {device_path}.[/yellow]")
+        return 0
+
+    if args.show:
+        paired = load_paired_device(device_path)
+        if paired is None:
+            console.print(f"[yellow]No scale paired yet ({device_path}).[/yellow]")
+            console.print("Step on the scale and run: uv run weigh-scale pair")
+            return 0
+        console.print(f"[green]Paired scale ({device_path}):[/green] {paired}")
+        return 0
+
+    console.print(
+        f"[cyan]Scanning for {args.name} scale to pair (timeout {args.timeout:.0f}s)... "
+        "Step on the scale to wake it.[/cyan]"
+    )
+    devices = await scan_ble_devices(
+        timeout=args.timeout,
+        target_name=args.name,
+        target_mac=args.mac,
+        target_address=args.address,
+    )
+    candidates = [d for d in devices if d.matched_reason is not None]
+    if not candidates:
+        console.print(
+            "[red]No matching scale found.[/red] "
+            "Step on the scale so its display/Bluetooth icon turns on, or run `uv run weigh-scale scan --all`."
+        )
+        return 1
+
+    if len(candidates) == 1:
+        chosen = candidates[0]
+    else:
+        table = Table(title="Select Scale to Pair")
+        table.add_column("#", style="bold cyan", justify="right")
+        table.add_column("Name", style="bold")
+        table.add_column("RSSI", justify="right")
+        table.add_column("Match", style="green")
+        table.add_column("CoreBluetooth UUID")
+        for idx, d in enumerate(candidates, start=1):
+            table.add_row(str(idx), d.name, str(d.rssi or "-"), d.matched_reason or "", d.address)
+        console.print(table)
+        raw_choice = input(f"Enter number [1-{len(candidates)}] (default 1): ").strip() or "1"
+        idx = int(raw_choice)
+        if not (1 <= idx <= len(candidates)):
+            raise SystemExit(f"Invalid selection: {raw_choice}")
+        chosen = candidates[idx - 1]
+
+    console.print(
+        f"[green]Found {chosen.name}[/green] ({chosen.address}) [dim]({chosen.matched_reason})[/dim]"
+    )
+
+    if not args.no_verify:
+        console.print("[dim]Verifying GATT service 0xFFB0 connection...[/dim]")
+        has_write, has_notify = await verify_scale_connection(chosen)
+        if not has_notify:
+            console.print(
+                "[yellow]Warning:[/yellow] Service 0xFFB0 notify characteristic was not found "
+                "during verification, but saving device anyway."
+            )
+        else:
+            console.print(
+                f"[green]Verified GATT service 0xFFB0[/green] "
+                f"(write={'yes' if has_write else 'no'}, notify=yes)."
+            )
+
+    paired = discovered_to_paired(chosen)
+    saved_path = save_paired_device(paired, device_path)
+    console.print(f"[bold green]Paired {paired.name}[/bold green] -> saved to [dim]{saved_path}[/dim]")
+    return 0
+
+
 async def _cmd_inspect(args: argparse.Namespace) -> int:
     profile = None
     if args.handshake:
         profile = _resolve_profile(args)
+    paired = _resolve_paired_device(args)
 
+    target_desc = f"paired scale {paired.name}" if paired else args.name
     console.print(
-        f"[cyan]Scanning for {args.name} (timeout {args.scan_timeout:.0f}s)... "
+        f"[cyan]Scanning for {target_desc} (timeout {args.scan_timeout:.0f}s)... "
         "Step on the scale to wake it.[/cyan]"
     )
     discovered = await find_scale(
@@ -155,6 +249,7 @@ async def _cmd_inspect(args: argparse.Namespace) -> int:
         target_name=args.name,
         target_mac=args.mac,
         target_address=args.address,
+        paired=paired,
     )
     if discovered is None:
         console.print("[red]Scale not found. Make sure it is awake and Bluetooth is enabled.[/red]")
@@ -192,10 +287,13 @@ async def _cmd_weigh(args: argparse.Namespace) -> int:
             f"{profile.gender}, display unit {profile.unit}{csv_note}"
         )
 
+    paired = _resolve_paired_device(args)
+    target_desc = f"paired scale {paired.name}" if paired else args.name
+
     while True:
         if not args.json_output:
             console.print(
-                f"[cyan]Scanning for {args.name} (timeout {args.scan_timeout:.0f}s)... "
+                f"[cyan]Scanning for {target_desc} (timeout {args.scan_timeout:.0f}s)... "
                 "Step on the scale to wake it.[/cyan]"
             )
         discovered = await find_scale(
@@ -203,6 +301,7 @@ async def _cmd_weigh(args: argparse.Namespace) -> int:
             target_name=args.name,
             target_mac=args.mac,
             target_address=args.address,
+            paired=paired,
         )
         if discovered is None:
             console.print(
@@ -352,12 +451,22 @@ def _add_target_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--mac",
         default=None,
-        help="Optional scale MAC address (e.g. 98:F6:7A:01:FF:1D) matched via 0x27AC payload on macOS",
+        help="Optional scale MAC address (e.g. AA:BB:CC:DD:EE:FF) matched via 0x27AC payload on macOS",
     )
     parser.add_argument(
         "--address",
         default=None,
         help="Optional macOS CoreBluetooth device UUID from `weigh-scale scan`",
+    )
+    parser.add_argument(
+        "--device-file",
+        default=str(DEFAULT_DEVICE_PATH),
+        help=f"Path to locally paired scale JSON (default: {DEFAULT_DEVICE_PATH})",
+    )
+    parser.add_argument(
+        "--ignore-paired",
+        action="store_true",
+        help="Ignore the saved paired scale and match any advertising SSW526 scale",
     )
 
 
@@ -392,7 +501,7 @@ def _add_profile_args(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="weigh-scale",
-        description="Connect a MacBook to a Dr Trust Legend 526 (SSW526) BLE scale for weight & BMI.",
+        description="Connect a MacBook to an SSW526 BLE scale for weight & BMI.",
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -423,6 +532,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_target_args(p_scan)
     p_scan.add_argument("--timeout", type=float, default=10.0, help="Scan duration in seconds (default: 10)")
     p_scan.add_argument("--all", action="store_true", help="Show all BLE peripherals, not just matching scales")
+
+    p_pair = sub.add_parser("pair", help="Discover, verify, and save your SSW526 scale locally")
+    _add_target_args(p_pair)
+    p_pair.add_argument("--timeout", type=float, default=15.0, help="Scan duration in seconds (default: 15)")
+    p_pair.add_argument("--show", action="store_true", help="Show the currently paired scale")
+    p_pair.add_argument("--unpair", action="store_true", help="Remove the locally paired scale")
+    p_pair.add_argument("--no-verify", action="store_true", help="Skip brief GATT verification connect")
 
     p_inspect = sub.add_parser("inspect", help="Dump GATT services/characteristics and raw hex packets")
     _add_target_args(p_inspect)
@@ -465,6 +581,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.command == "profile":
             rc = _cmd_profile(args)
+        elif args.command == "pair":
+            rc = asyncio.run(_cmd_pair(args))
         elif args.command == "scan":
             rc = asyncio.run(_cmd_scan(args))
         elif args.command == "inspect":

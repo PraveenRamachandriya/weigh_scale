@@ -1,6 +1,6 @@
-"""BLE GATT protocol codec for Dr Trust Legend 526 (SSW526 / AC 27 family).
+"""BLE GATT protocol codec for SSW526 (AC 27 family).
 
-Protocol summary (Dr Trust SSW526 / Active Era BS-06 / FitDays AC 27 family):
+Protocol summary (SSW526 / AC 27 family):
 - Advertised Service UUID: 0xFFB0 (0000ffb0-0000-1000-8000-00805f9b34fb)
 - Advertised Manufacturer Company ID: 0x27AC (wire bytes AC 27)
 - GATT Write Characteristic: 0xFFB1 (Write With Response)
@@ -166,8 +166,8 @@ def mac_matches_mfg_payload(mac: str, payload: bytes) -> bool:
 
     macOS CoreBluetooth hides raw BLE MAC addresses, but AC 27 / AC 02 scales
     embed their own MAC reversed in the 0x27AC / 0x02AC manufacturer payload.
-    Note: Some advertisements include 5 or 6 reversed MAC bytes (e.g. Dr Trust
-    SSW526 `98:F6:7A:01:FF:1D` advertises `1D FF 01 7A F6`).
+    Note: Some advertisements include 5 or 6 reversed MAC bytes (e.g. an SSW526
+    with MAC `AA:BB:CC:DD:EE:FF` advertises `FF EE DD CC BB`).
     """
     clean = mac.replace(":", "").replace("-", "").strip()
     if len(clean) != 12:

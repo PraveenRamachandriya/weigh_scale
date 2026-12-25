@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 import csv
 import json
 from pathlib import Path
@@ -11,8 +13,21 @@ from weigh_scale.metrics import DisplayUnit, Gender, UserProfile, WeighInResult
 
 CONFIG_DIR = Path.home() / ".config" / "weigh-scale"
 DEFAULT_PROFILE_PATH = CONFIG_DIR / "profile.json"
+DEFAULT_DEVICE_PATH = CONFIG_DIR / "device.json"
 PROFILES_DIR = CONFIG_DIR / "profiles"
 DEFAULT_CSV_PATH = Path("readings.csv")
+
+
+@dataclass(frozen=True)
+class PairedDevice:
+    """Locally paired BLE scale stored outside the repository."""
+
+    name: str
+    address: str
+    mfg_company_id: int | None = None
+    mfg_payload_hex: str | None = None
+    service_uuids: tuple[str, ...] = ()
+    paired_at: str = ""
 
 CSV_COLUMNS = [
     "timestamp",
@@ -129,3 +144,37 @@ def append_reading_jsonl(result: WeighInResult, path: Path) -> Path:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(result.to_dict()) + "\n")
     return path
+
+
+def save_paired_device(
+    device: PairedDevice,
+    path: Path = DEFAULT_DEVICE_PATH,
+) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = asdict(device)
+    payload["service_uuids"] = list(device.service_uuids)
+    if not payload["paired_at"]:
+        payload["paired_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def load_paired_device(path: Path = DEFAULT_DEVICE_PATH) -> PairedDevice | None:
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return PairedDevice(
+        name=str(data["name"]),
+        address=str(data["address"]),
+        mfg_company_id=data.get("mfg_company_id"),
+        mfg_payload_hex=data.get("mfg_payload_hex"),
+        service_uuids=tuple(data.get("service_uuids") or ()),
+        paired_at=str(data.get("paired_at") or ""),
+    )
+
+
+def remove_paired_device(path: Path = DEFAULT_DEVICE_PATH) -> bool:
+    if path.exists():
+        path.unlink()
+        return True
+    return False

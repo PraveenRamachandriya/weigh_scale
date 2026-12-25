@@ -1,12 +1,11 @@
-# Dr Trust 360 (SSW526) BLE Reverse Engineering & Neon Android App Guide
+# SSW526 BLE Reverse Engineering & Neon Android App Guide
 
 ## Overview
-- **App:** DrTrust 360 (`com.nurecausa.drtrustscaleconnect` by Nureca Inc. / Nureca USA) — proprietary software without public source code.
-- **Detected Device:** `SSW526` (`98:F6:7A:01:FF:1D`), corresponding to the **Dr Trust Legend 526** Smart Body Composition Scale.
+- **Detected Device:** `SSW526` (`XX:XX:XX:XX:XX:XX`), Smart Body Composition Scale.
 - **BLE Signatures:**
   - **Device Type:** LE only
   - **16-bit Service UUID:** `0xFFB0`
-  - **Manufacturer Data:** Company ID `0x27AC`, Payload `0x1DFF017AF6`
+  - **Manufacturer Data:** Company ID `0x27AC`, Payload = reversed device MAC bytes (5–6 bytes)
 
 ---
 
@@ -44,7 +43,7 @@ pip install bleak construct
 3. Identify the **stabilization flag bit** that indicates when the final weight locks in.
 
 #### Phase 4: Automate with Python (`bleak`)
-1. Scan for `SSW526` (`98:F6:7A:01:FF:1D`) or Service UUID `0xFFB0`.
+1. Scan for `SSW526` or Service UUID `0xFFB0` (or pair once with `uv run weigh-scale pair`).
 2. Subscribe to the Notify characteristic (`0xFFB2`) using `client.start_notify(CHAR_UUID, callback)`.
 3. Send any required initialization payload via `client.write_gatt_char(WRITE_UUID, payload)` and log parsed values.
 

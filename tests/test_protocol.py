@@ -165,12 +165,11 @@ def test_ac02_fallback_frames() -> None:
     assert ev_i.weight_kg == pytest.approx(103.0)
 
 
-def test_mac_matches_drtrust_ssw526_mfg_payload() -> None:
-    # Exact device from drtrust-ssw526-ble-android-guide.md:
-    # MAC 98:F6:7A:01:FF:1D, mfg 0x27AC payload 1D FF 01 7A F6
-    assert mac_matches_mfg_payload("98:F6:7A:01:FF:1D", bytes.fromhex("1DFF017AF6"))
-    assert mac_matches_mfg_payload("98:F6:7A:01:FF:1D", bytes.fromhex("1DFF017AF698"))
-    assert not mac_matches_mfg_payload("98:F6:7A:01:FF:1E", bytes.fromhex("1DFF017AF6"))
+def test_mac_matches_ssw526_mfg_payload() -> None:
+    # Example SSW526 MAC AA:BB:CC:DD:EE:FF -> reversed 5- or 6-byte mfg 0x27AC payload
+    assert mac_matches_mfg_payload("AA:BB:CC:DD:EE:FF", bytes.fromhex("FFEEDDCCBB"))
+    assert mac_matches_mfg_payload("AA:BB:CC:DD:EE:FF", bytes.fromhex("FFEEDDCCBBAA"))
+    assert not mac_matches_mfg_payload("AA:BB:CC:DD:EE:00", bytes.fromhex("FFEEDDCCBB"))
 
 
 def test_build_profile_female_lbs() -> None:
