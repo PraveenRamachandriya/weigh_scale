@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private var summaryStats by mutableStateOf<SummaryStats?>(null)
     private var selectedTimeframe by mutableStateOf(Timeframe.ALL)
     private var bannerMessage by mutableStateOf<String?>(null)
+    private var isDarkTheme by mutableStateOf(false)
 
     private val blePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -83,6 +84,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val uiPrefs = getSharedPreferences("weight_scale_ui_prefs", MODE_PRIVATE)
+        isDarkTheme = uiPrefs.getBoolean("is_dark_theme", false)
 
         dbPath = File(filesDir, "weight_scale.db").absolutePath
         initDatabase(dbPath)
@@ -138,6 +142,11 @@ class MainActivity : ComponentActivity() {
                 summaryStats = summaryStats,
                 selectedTimeframe = selectedTimeframe,
                 bannerMessage = bannerMessage,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = {
+                    isDarkTheme = !isDarkTheme
+                    uiPrefs.edit().putBoolean("is_dark_theme", isDarkTheme).apply()
+                },
                 onSelectTimeframe = { tf ->
                     selectedTimeframe = tf
                     refreshRecords()

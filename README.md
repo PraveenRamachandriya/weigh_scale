@@ -69,7 +69,8 @@ weigh_scale/
 
 ### 3. Explore Your Body Composition Dashboard
 The **Composition** tab calculates and displays all metrics locally on-device in Rust:
-- **Dynamic Health-Zone Colors:** Both the page background and hero profile banner smoothly adapt based on your **BMI** and **Visceral Fat Index**:
+- **Switchable Light & Dark Theme:** Tap the **Sun / Moon** icon in the top bar at any time to switch between Light and Dark themes (saved automatically across restarts).
+- **Dynamic Health-Zone Colors:** Both the page background (in Light and Dark modes) and hero profile banner smoothly adapt based on your **BMI** and **Visceral Fat Index**:
   - **Healthy Zone** (`BMI 18.5–24.9` and `Visceral Fat < 10`) — Emerald-Teal banner + soft mint background
   - **Underweight** (`BMI < 18.5` and `Visceral Fat < 10`) — Sky-Blue banner + soft ice-blue background
   - **Elevated** (`BMI 25.0–29.9` or `Visceral Fat 10.0–14.9`) — Amber-Orange banner + soft warm amber background
@@ -267,3 +268,12 @@ uv run weigh-scale inspect --handshake --height 175 --age 30 --gender male
 # Python CLI tests
 uv run pytest
 ```
+
+---
+
+## License & Acknowledgments
+
+This project is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) for full details.
+
+- The AC 27 BLE protocol framing and WLA07 BIA body composition regression constants are adapted from the open-source [openScale](https://github.com/oliexdev/openScale) and [ble-scale-sync](https://github.com/KristianP26/ble-scale-sync) projects (GPL-3.0).
+- Additional body composition, metabolic, and nutrition equations follow published peer-reviewed literature documented in [docs/body-composition-literature.md](docs/body-composition-literature.md).

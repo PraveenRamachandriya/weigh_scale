@@ -2,6 +2,7 @@
 name = "weight-scale-core"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 description = "Local-first Rust core for SSW526 BLE weight & BMI tracking (UniFFI + SQLite + PDF)"
 
 [lib]
