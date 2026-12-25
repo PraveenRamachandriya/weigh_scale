@@ -54,7 +54,7 @@ weigh_scale/
 ## Android App — How to Use Every Feature
 
 ### 1. Create & Switch User Profiles
-- Open the app on your phone. A default profile is created automatically on first launch.
+- Open **BLE Weigh Scale** on your phone. A default profile is created automatically on first launch.
 - Tap the **`+`** icon in the top-right bar to add additional household members (e.g., a female or male profile with their **Name**, **Height in cm**, **Age**, and **Gender**).
 - Each profile has its own **isolated SQLite weight history**, tailored scale handshake parameters, BMI/BMR/body-composition formulas, and separate PDF reports.
 - When 2 or more profiles exist, tap any **profile chip** at the top of the **Composition** tab to switch users immediately.

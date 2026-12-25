@@ -649,7 +649,7 @@ private fun BleControlCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = bleState.pairedName ?: "BLE Scale (SSW526)",
+                        text = bleState.pairedName ?: "BLE Weigh Scale",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = colors.textPrimary,
