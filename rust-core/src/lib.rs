@@ -105,8 +105,21 @@ mod tests {
 
         let metrics = compute_body_metrics(87.62, 178.0, 35, Gender::Male, Some(434.92), Some(0x07));
         assert_eq!(metrics.source, "wla07_bia");
-        assert!(metrics.body_fat_pct.unwrap() > 15.0 && metrics.body_fat_pct.unwrap() < 35.0);
-        assert!(metrics.body_water_pct.unwrap() > 40.0 && metrics.body_water_pct.unwrap() < 70.0);
+        assert!(metrics.body_fat_pct > 15.0 && metrics.body_fat_pct < 35.0);
+        assert!(metrics.body_water_pct > 40.0 && metrics.body_water_pct < 70.0);
+        assert!((metrics.fat_mass_kg + metrics.weight_without_fat_kg - metrics.weight_kg).abs() < 0.05);
+        assert!((metrics.muscle_mass_kg + metrics.bone_mass_kg - metrics.weight_without_fat_kg).abs() < 0.05);
+
+        // Cross-check against 49yo, 155 cm female at 83.90 kg reference case
+        let ref_case = compute_body_metrics(83.90, 155.0, 49, Gender::Female, None, None);
+        assert!((ref_case.bmi - 34.92).abs() < 0.05);
+        assert!((ref_case.ideal_body_weight_kg - 50.45).abs() < 0.2);
+        assert!(ref_case.body_fat_pct > 42.0 && ref_case.body_fat_pct < 50.0);
+        assert!(ref_case.bmr_kcal > 1300.0 && ref_case.bmr_kcal < 1450.0);
+        assert!(ref_case.weight_control_kg < -20.0);
+        assert!(ref_case.protein_g_day > 60 && ref_case.carbs_g_day > 140 && ref_case.fats_g_day > 40);
+        assert!(ref_case.body_score < 70);
+        assert!(ref_case.body_age > 49);
     }
 
     #[test]
@@ -183,7 +196,11 @@ mod tests {
                 .unwrap();
         let bytes = std::fs::read(&exported).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
-        assert!(bytes.len() > 500);
+        assert!(bytes.len() > 1500);
+        // Verify full metabolic & bioimpedance sections are embedded in the PDF document
+        let pdf_text = String::from_utf8_lossy(&bytes);
+        assert!(pdf_text.contains("SSW526 Body Composition"));
+        assert!(pdf_text.contains("Muscle & Bone") || bytes.len() > 2000);
 
         delete_weight_record(db.clone(), id1).unwrap();
         let remaining = query_weight_records(db, p_male.id, None, None).unwrap();

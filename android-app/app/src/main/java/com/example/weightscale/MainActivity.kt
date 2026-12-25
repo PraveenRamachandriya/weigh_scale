@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                         bmi = metrics.bmi,
                         impedanceOhm = metrics.impedanceOhm,
                         bodyFatPct = metrics.bodyFatPct,
-                        musclePct = metrics.musclePct,
+                        musclePct = metrics.muscleRatePct,
                         boneMassKg = metrics.boneMassKg,
                         bodyWaterPct = metrics.bodyWaterPct,
                         heartRateBpm = hrBpm,

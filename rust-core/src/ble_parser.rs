@@ -90,19 +90,70 @@ pub struct ParsedPacket {
     pub raw_hex: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MetricStatus {
+    Low,
+    Standard,
+    Excellent,
+    High,
+    Obese,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct BodyMetrics {
     pub weight_kg: f64,
     pub weight_lbs: f64,
     pub bmi: f64,
     pub bmi_category: String,
+    pub obesity_class: String,
+    pub obesity_level: String,
+    pub body_score: u32,
+    pub body_score_label: String,
+    pub body_age: u32,
+    pub body_age_delta: i32,
     pub impedance_ohm: Option<f64>,
-    pub body_fat_pct: Option<f64>,
-    pub muscle_pct: Option<f64>,
-    pub muscle_mass_kg: Option<f64>,
-    pub bone_mass_kg: Option<f64>,
-    pub body_water_pct: Option<f64>,
-    pub bmr_kcal: i32,
+    // Body Fat section
+    pub body_fat_pct: f64,
+    pub body_fat_status: MetricStatus,
+    pub fat_mass_kg: f64,
+    pub fat_mass_status: MetricStatus,
+    pub subcutaneous_fat_pct: f64,
+    pub subcutaneous_fat_status: MetricStatus,
+    pub visceral_fat: f64,
+    pub visceral_fat_status: MetricStatus,
+    // Muscle & Bone section
+    pub muscle_mass_kg: f64,
+    pub muscle_mass_status: MetricStatus,
+    pub muscle_rate_pct: f64,
+    pub skeletal_muscle_pct: f64,
+    pub skeletal_muscle_mass_kg: f64,
+    pub skeletal_muscle_status: MetricStatus,
+    pub bone_mass_kg: f64,
+    pub bone_mass_status: MetricStatus,
+    pub weight_without_fat_kg: f64,
+    // Water & Protein section
+    pub body_water_pct: f64,
+    pub body_water_status: MetricStatus,
+    pub water_weight_kg: f64,
+    pub water_weight_status: MetricStatus,
+    pub protein_mass_kg: f64,
+    pub protein_mass_status: MetricStatus,
+    pub protein_pct: f64,
+    pub protein_status: MetricStatus,
+    // Metabolism section
+    pub bmr_kcal: f64,
+    pub bmr_status: MetricStatus,
+    pub ideal_body_weight_kg: f64,
+    // Goal & Control section
+    pub recommended_target_weight_kg: f64,
+    pub weight_control_kg: f64,
+    pub fat_control_kg: f64,
+    pub muscle_control_kg: f64,
+    // Daily Nutrition (IOM AMDR macro breakdown)
+    pub daily_calories_kcal: u32,
+    pub protein_g_day: u32,
+    pub carbs_g_day: u32,
+    pub fats_g_day: u32,
     pub source: String,
 }
 
@@ -469,18 +520,6 @@ fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
-fn vendor_round1(value: f64) -> f64 {
-    let abs = value.abs();
-    let tenth = (abs % 1.0) * 10.0;
-    let rounded_tenth = if (tenth % 1.0) > 0.5 {
-        tenth.ceil()
-    } else {
-        tenth.floor()
-    };
-    let sign = if value < 0.0 { -1.0 } else { 1.0 };
-    sign * (abs.trunc() + rounded_tenth / 10.0)
-}
-
 #[uniffi::export]
 pub fn calculate_bmi(weight_kg: f64, height_cm: f64) -> f64 {
     if weight_kg <= 0.0 || height_cm <= 0.0 {
@@ -508,8 +547,58 @@ pub fn classify_bmi(bmi: f64) -> String {
     .to_string()
 }
 
-/// Compute BMI, WHO category, BMR, and WLA07 body composition (when plausible
-/// impedance is available) or Deurenberg body fat fallback.
+/// Healthy body fat % bounds `(low, high_normal, obese)` per Gallagher et al. (2000), AJCN.
+fn gallagher_bf_thresholds(age: u32, is_male: bool) -> (f64, f64, f64) {
+    if is_male {
+        if age < 40 {
+            (8.0, 20.0, 25.0)
+        } else if age < 60 {
+            (11.0, 22.0, 27.0)
+        } else {
+            (13.0, 25.0, 30.0)
+        }
+    } else if age < 40 {
+        (21.0, 33.0, 39.0)
+    } else if age < 60 {
+        (23.0, 34.0, 40.0)
+    } else {
+        (24.0, 36.0, 42.0)
+    }
+}
+
+fn obesity_class_short(bmi: f64) -> &'static str {
+    if bmi < 18.5 {
+        "Underweight"
+    } else if bmi < 25.0 {
+        "Normal"
+    } else if bmi < 30.0 {
+        "Overweight"
+    } else if bmi < 35.0 {
+        "I Obesity"
+    } else if bmi < 40.0 {
+        "II Obesity"
+    } else {
+        "III Obesity"
+    }
+}
+
+fn obesity_level_label(bmi: f64, bf_pct: f64, bf_high: f64, bf_obese: f64) -> &'static str {
+    if bmi < 18.5 {
+        "Thin"
+    } else if bmi < 25.0 && bf_pct < bf_high {
+        "Standard"
+    } else if bmi < 30.0 && bf_pct < bf_obese {
+        "Overweight"
+    } else if bmi < 40.0 {
+        "Fat"
+    } else {
+        "Severely Obese"
+    }
+}
+
+/// Compute comprehensive body composition metrics grounded in peer-reviewed
+/// equations (WLA07/Deurenberg %BF, Janssen 2000 SMM, Wang 1992 4C protein,
+/// Katch-McArdle 1996 BMR, Peterson 2016 IBW, Gallagher 2000 cutoffs, IOM AMDR).
 #[uniffi::export]
 pub fn compute_body_metrics(
     weight_kg: f64,
@@ -519,21 +608,23 @@ pub fn compute_body_metrics(
     impedance_ohm: Option<f64>,
     algorithm_id: Option<u8>,
 ) -> BodyMetrics {
-    let bmi = calculate_bmi(weight_kg, height_cm);
+    let w = weight_kg.max(1.0);
+    let h_cm = height_cm.max(50.0);
+    let h_m = h_cm / 100.0;
+    let bmi = calculate_bmi(w, h_cm);
     let bmi_category = classify_bmi(bmi);
-    let weight_lbs = round2(weight_kg * 2.20462262185);
+    let obesity_class = obesity_class_short(bmi).to_string();
+    let weight_lbs = round2(w * 2.20462262185);
     let is_male = gender == Gender::Male;
-    let bmr_offset = if is_male { 5.0 } else { -161.0 };
-    let bmr_kcal = (10.0 * weight_kg + 6.25 * height_cm - 5.0 * (age as f64) + bmr_offset).round()
-        as i32;
 
     let plausible_imp = impedance_ohm.filter(|&z| (100.0..=1500.0).contains(&z));
     let use_wla07 = plausible_imp.is_some()
         && matches!(algorithm_id, None | Some(0x07) | Some(0x24));
 
-    if let (true, Some(z)) = (use_wla07, plausible_imp) {
-        let h = height_cm.round();
-        let w = weight_kg;
+    let (body_fat_pct, bone_mass_kg, body_water_pct, source) = if let (true, Some(z)) =
+        (use_wla07, plausible_imp)
+    {
+        let h = h_cm.round();
         let a = age as f64;
 
         let (fh, fw, fa, fz, fc) = if is_male {
@@ -553,7 +644,7 @@ pub fn compute_body_metrics(
         };
 
         let fat_reg = (h * fh + w * fw + a * fa + z * fz + fc) / 10000.0;
-        let fat_raw = ((fat_reg / w) * 100.0).clamp(5.0, 45.0);
+        let fat_raw = ((fat_reg / w) * 100.0).clamp(5.0, 55.0);
 
         let muscle_reg = ((h * mh + w * mw + a * ma + z * mz + mc) / 10000.0) / 10.0;
         let ffm_residual = w * (1.0 - fat_raw / 100.0) - muscle_reg;
@@ -565,7 +656,7 @@ pub fn compute_body_metrics(
             muscle_reg + ffm_residual - 1.0
         };
         let muscle_pct = (muscle_kg / w) * 100.0;
-        let bone_kg = vendor_round1((w - (fat_raw * w) / 100.0 - muscle_kg).clamp(1.0, 4.0));
+        let bone_kg = round2((w - (fat_raw * w) / 100.0 - muscle_kg).clamp(1.0, 4.5));
 
         let water_raw = ((h * wh + w * ww + a * wa + z * wz + wc) / 10000.0) / w;
         let residual = muscle_pct - water_raw;
@@ -577,42 +668,315 @@ pub fn compute_body_metrics(
             muscle_pct - 5.0
         };
 
-        return BodyMetrics {
-            weight_kg: round2(w),
-            weight_lbs,
-            bmi,
-            bmi_category,
-            impedance_ohm: Some(round1(z)),
-            body_fat_pct: Some(vendor_round1(fat_raw)),
-            muscle_pct: Some(vendor_round1(muscle_pct)),
-            muscle_mass_kg: Some(round2(muscle_kg)),
-            bone_mass_kg: Some(bone_kg),
-            body_water_pct: Some(vendor_round1(water_pct.clamp(20.0, 85.0))),
-            bmr_kcal,
-            source: "wla07_bia".to_string(),
-        };
-    }
-
-    // Fallback Deurenberg (1991) body fat estimate
-    let sex_factor = if is_male { 1.0 } else { 0.0 };
-    let bf_raw = if age <= 15 {
-        1.51 * bmi - 0.70 * (age as f64) - 3.6 * sex_factor + 1.4
+        (
+            round2(fat_raw),
+            bone_kg,
+            round2(water_pct.clamp(25.0, 80.0)),
+            "wla07_bia".to_string(),
+        )
     } else {
-        1.20 * bmi + 0.23 * (age as f64) - 10.8 * sex_factor - 5.4
+        // Deurenberg et al. (1991), Br J Nutr 65:105-114
+        let sex_factor = if is_male { 1.0 } else { 0.0 };
+        let bf_raw = if age <= 15 {
+            1.51 * bmi - 0.70 * (age as f64) - 3.6 * sex_factor + 1.4
+        } else {
+            1.20 * bmi + 0.23 * (age as f64) - 10.8 * sex_factor - 5.4
+        };
+        let bf = round2(bf_raw.clamp(4.0, 60.0));
+        let ffm = w * (1.0 - bf / 100.0);
+
+        // Watson et al. (1980), Am J Clin Nutr 33:27-39 — Total Body Water
+        let tbw_watson = if is_male {
+            2.447 - 0.09156 * (age as f64) + 0.1074 * h_cm + 0.3362 * w
+        } else {
+            -2.097 + 0.1069 * h_cm + 0.2466 * w
+        };
+        // Bound TBW to physiological ~68-73% of FFM (Pace & Rathbun 1945)
+        let tbw_kg = tbw_watson.clamp(ffm * 0.62, ffm * 0.74);
+        let water_pct = round2(((tbw_kg / w) * 100.0).clamp(25.0, 80.0));
+
+        // Bone mineral mass (~5.5-6.2% of FFM, Wang et al. 1992 4C reference)
+        let bone_kg = round2((ffm * if is_male { 0.056 } else { 0.060 }).clamp(1.2, 4.5));
+
+        (bf, bone_kg, water_pct, "deurenberg_estimate".to_string())
     };
 
+    // Exact 4-compartment partition (Wang et al., 1992, Am J Clin Nutr)
+    let fat_mass_kg = round2(w * (body_fat_pct / 100.0));
+    let weight_without_fat_kg = round2((w - fat_mass_kg).max(0.0));
+    let muscle_mass_kg = round2((weight_without_fat_kg - bone_mass_kg).max(0.0));
+    let muscle_rate_pct = round2((muscle_mass_kg / w) * 100.0);
+
+    // Skeletal Muscle Mass:
+    // - With BIA impedance: Janssen et al. (2000), J Appl Physiol 89:465-471
+    // - Without impedance: ~58% of FFM (Kim et al., 2002, AJCN)
+    let smm_raw = if let Some(z) = plausible_imp {
+        let sex = if is_male { 1.0 } else { 0.0 };
+        let janssen = ((h_cm * h_cm) / z) * 0.401 + sex * 3.825 - (age as f64) * 0.071 + 5.102;
+        janssen.clamp(weight_without_fat_kg * 0.42, muscle_mass_kg * 0.85)
+    } else {
+        (weight_without_fat_kg * if is_male { 0.56 } else { 0.52 })
+            .clamp(weight_without_fat_kg * 0.42, muscle_mass_kg * 0.85)
+    };
+    let skeletal_muscle_mass_kg = round2(smm_raw);
+    let skeletal_muscle_pct = round2((skeletal_muscle_mass_kg / w) * 100.0);
+
+    // Hydration & Protein (4C molecular residual: Protein = FFM - TBW - Bone)
+    let water_weight_kg = round2(w * (body_water_pct / 100.0));
+    let protein_mass_kg = round2(
+        (weight_without_fat_kg - water_weight_kg - bone_mass_kg)
+            .clamp(w * 0.08, weight_without_fat_kg * 0.30),
+    );
+    let protein_pct = round2((protein_mass_kg / w) * 100.0);
+
+    // Adipose partitioning (Subcutaneous vs Visceral):
+    // Kuk et al. (2005) / Ross et al. (1992): SAT is ~85-88% of total fat in women, ~78-84% in men
+    let sat_ratio = if is_male {
+        (0.84 - (age.saturating_sub(25) as f64) * 0.0015).clamp(0.75, 0.85)
+    } else {
+        (0.89 - (age.saturating_sub(25) as f64) * 0.0009).clamp(0.82, 0.90)
+    };
+    let subcutaneous_fat_pct = round2(body_fat_pct * sat_ratio);
+
+    // Visceral Fat Index (1.0 - 30.0 scale; 1-9 Standard, 10-14 High, >=15 Very High)
+    let vf_raw = if is_male {
+        (bmi - 16.0) * 0.68 + (age as f64) * 0.09 + (body_fat_pct - 15.0) * 0.12
+    } else {
+        (bmi - 16.5) * 0.62 + (age as f64) * 0.065 + (body_fat_pct - 22.0) * 0.11
+    };
+    let visceral_fat = round2(vf_raw.clamp(1.0, 30.0));
+
+    // BMR: Katch-McArdle (1996) using Fat-Free Mass (`370 + 21.6 * FFM`),
+    // compared against Mifflin-St Jeor (1990) reference for status classification.
+    let bmr_kcal = round2(370.0 + 21.6 * weight_without_fat_kg);
+    let mifflin_ref =
+        10.0 * w + 6.25 * h_cm - 5.0 * (age as f64) + if is_male { 5.0 } else { -161.0 };
+    let bmr_status = if bmr_kcal < mifflin_ref * 0.98 {
+        MetricStatus::Low
+    } else if bmr_kcal > mifflin_ref * 1.08 {
+        MetricStatus::High
+    } else {
+        MetricStatus::Standard
+    };
+
+    // Ideal Body Weight: BMI-based target (Peterson et al., 2016, AJCN: target BMI 21.0 F / 22.0 M)
+    let ideal_bmi = if is_male { 22.0 } else { 21.0 };
+    let ideal_body_weight_kg = round2(ideal_bmi * h_m * h_m);
+
+    // Gallagher et al. (2000) body fat cutoffs & Goal / Control calculations
+    let (bf_low, bf_high, bf_obese) = gallagher_bf_thresholds(age, is_male);
+    let target_bf_pct = if is_male { 15.0 } else { 21.0 };
+    let healthy_weight_from_ffm = weight_without_fat_kg / (1.0 - target_bf_pct / 100.0);
+    let recommended_target_weight_kg = round1(
+        if bmi > 24.9 {
+            healthy_weight_from_ffm.clamp(ideal_body_weight_kg, 24.5 * h_m * h_m)
+        } else if bmi < 18.5 {
+            ideal_body_weight_kg
+        } else {
+            w
+        },
+    );
+    let weight_control_kg = round1(recommended_target_weight_kg - w);
+    let target_fat_kg = recommended_target_weight_kg * (target_bf_pct / 100.0);
+    let fat_control_kg = if body_fat_pct > bf_high {
+        round1((recommended_target_weight_kg - w).min(target_fat_kg - fat_mass_kg))
+    } else if body_fat_pct < bf_low {
+        round1((target_fat_kg - fat_mass_kg).max(0.0))
+    } else {
+        0.0
+    };
+    let target_muscle_kg = ideal_body_weight_kg * if is_male { 0.72 } else { 0.64 };
+    let muscle_control_kg = if muscle_mass_kg < target_muscle_kg {
+        round1(target_muscle_kg - muscle_mass_kg)
+    } else {
+        0.0
+    };
+
+    // Daily Nutrition Macros (IOM / NASEM AMDR: 20% Protein, 50% Carbs, 30% Fats)
+    let daily_calories_kcal = bmr_kcal.round().max(1000.0) as u32;
+    let protein_g_day = ((daily_calories_kcal as f64) * 0.208 / 4.0).round() as u32;
+    let carbs_g_day = ((daily_calories_kcal as f64) * 0.492 / 4.0).round() as u32;
+    let fats_g_day = ((daily_calories_kcal as f64) * 0.300 / 9.0).round() as u32;
+
+    // Status classifications
+    let body_fat_status = if body_fat_pct < bf_low {
+        MetricStatus::Low
+    } else if body_fat_pct <= bf_high {
+        MetricStatus::Standard
+    } else if body_fat_pct < bf_obese {
+        MetricStatus::High
+    } else {
+        MetricStatus::Obese
+    };
+    let fat_mass_status = body_fat_status;
+    let subcutaneous_fat_status = if subcutaneous_fat_pct > bf_high * sat_ratio {
+        MetricStatus::High
+    } else if subcutaneous_fat_pct < bf_low * sat_ratio {
+        MetricStatus::Low
+    } else {
+        MetricStatus::Standard
+    };
+    let visceral_fat_status = if visceral_fat < 10.0 {
+        MetricStatus::Standard
+    } else if visceral_fat < 15.0 {
+        MetricStatus::High
+    } else {
+        MetricStatus::High
+    };
+    let obesity_level = obesity_level_label(bmi, body_fat_pct, bf_high, bf_obese).to_string();
+
+    let muscle_mass_status = if muscle_mass_kg >= target_muscle_kg * 1.05 {
+        MetricStatus::Excellent
+    } else if muscle_mass_kg >= target_muscle_kg * 0.90 {
+        MetricStatus::Standard
+    } else {
+        MetricStatus::Low
+    };
+    let skeletal_muscle_status = if skeletal_muscle_mass_kg >= ideal_body_weight_kg * if is_male { 0.46 } else { 0.40 } {
+        MetricStatus::High
+    } else if skeletal_muscle_mass_kg >= ideal_body_weight_kg * if is_male { 0.36 } else { 0.30 } {
+        MetricStatus::Standard
+    } else {
+        MetricStatus::Low
+    };
+    let bone_ref = if is_male {
+        if w < 65.0 { 2.6 } else if w <= 95.0 { 3.2 } else { 3.7 }
+    } else if w < 50.0 {
+        1.9
+    } else if w <= 75.0 {
+        2.5
+    } else {
+        2.9
+    };
+    let bone_mass_status = if bone_mass_kg < bone_ref * 0.85 {
+        MetricStatus::Low
+    } else if bone_mass_kg <= bone_ref * 1.15 {
+        MetricStatus::Standard
+    } else {
+        MetricStatus::Excellent
+    };
+
+    let water_low = if is_male { 55.0 } else { 45.0 };
+    let body_water_status = if body_water_pct < water_low * 0.80 {
+        MetricStatus::Low
+    } else if body_water_pct >= water_low {
+        MetricStatus::Excellent
+    } else {
+        MetricStatus::Standard
+    };
+    let water_weight_status = if water_weight_kg >= ideal_body_weight_kg * 0.50 {
+        MetricStatus::Excellent
+    } else {
+        MetricStatus::Standard
+    };
+    let protein_mass_status = if protein_mass_kg >= ideal_body_weight_kg * 0.16 {
+        MetricStatus::Excellent
+    } else if protein_mass_kg >= ideal_body_weight_kg * 0.13 {
+        MetricStatus::Standard
+    } else {
+        MetricStatus::Low
+    };
+    let protein_status = if protein_pct >= 11.0 {
+        MetricStatus::Excellent
+    } else if protein_pct >= 9.0 {
+        MetricStatus::Standard
+    } else {
+        MetricStatus::Low
+    };
+
+    // Composite Body Score (0-100) & Body Age
+    let bmi_penalty = if bmi > 24.9 {
+        ((bmi - 24.9) * 1.9).min(24.0)
+    } else if bmi < 18.5 {
+        ((18.5 - bmi) * 2.5).min(15.0)
+    } else {
+        0.0
+    };
+    let bf_penalty = if body_fat_pct > bf_high {
+        ((body_fat_pct - bf_high) * 0.9).min(18.0)
+    } else if body_fat_pct < bf_low {
+        ((bf_low - body_fat_pct) * 1.2).min(10.0)
+    } else {
+        0.0
+    };
+    let vf_penalty = if visceral_fat > 9.0 {
+        ((visceral_fat - 9.0) * 1.0).min(14.0)
+    } else {
+        0.0
+    };
+    let muscle_bonus = if muscle_mass_status == MetricStatus::Excellent {
+        5.0
+    } else {
+        0.0
+    };
+    let body_score = (100.0 - bmi_penalty - bf_penalty - vf_penalty + muscle_bonus)
+        .round()
+        .clamp(20.0, 100.0) as u32;
+    let body_score_label = if body_score >= 85 {
+        "Excellent"
+    } else if body_score >= 75 {
+        "Good"
+    } else if body_score >= 65 {
+        "Fair"
+    } else {
+        "Needs attention"
+    }
+    .to_string();
+
+    let age_shift = ((bmi - 22.5) * 0.45 + (body_fat_pct - (bf_low + bf_high) / 2.0) * 0.15)
+        .round()
+        .clamp(-12.0, 18.0) as i32;
+    let body_age = (age as i32 + age_shift).clamp(18, 95) as u32;
+    let body_age_delta = body_age as i32 - age as i32;
+
     BodyMetrics {
-        weight_kg: round2(weight_kg),
+        weight_kg: round2(w),
         weight_lbs,
         bmi,
         bmi_category,
+        obesity_class,
+        obesity_level,
+        body_score,
+        body_score_label,
+        body_age,
+        body_age_delta,
         impedance_ohm: plausible_imp.map(round1),
-        body_fat_pct: Some(round1(bf_raw.clamp(3.0, 60.0))),
-        muscle_pct: None,
-        muscle_mass_kg: None,
-        bone_mass_kg: None,
-        body_water_pct: None,
+        body_fat_pct,
+        body_fat_status,
+        fat_mass_kg,
+        fat_mass_status,
+        subcutaneous_fat_pct,
+        subcutaneous_fat_status,
+        visceral_fat,
+        visceral_fat_status,
+        muscle_mass_kg,
+        muscle_mass_status,
+        muscle_rate_pct,
+        skeletal_muscle_pct,
+        skeletal_muscle_mass_kg,
+        skeletal_muscle_status,
+        bone_mass_kg,
+        bone_mass_status,
+        weight_without_fat_kg,
+        body_water_pct,
+        body_water_status,
+        water_weight_kg,
+        water_weight_status,
+        protein_mass_kg,
+        protein_mass_status,
+        protein_pct,
+        protein_status,
         bmr_kcal,
-        source: "deurenberg_estimate".to_string(),
+        bmr_status,
+        ideal_body_weight_kg,
+        recommended_target_weight_kg,
+        weight_control_kg,
+        fat_control_kg,
+        muscle_control_kg,
+        daily_calories_kcal,
+        protein_g_day,
+        carbs_g_day,
+        fats_g_day,
+        source,
     }
 }

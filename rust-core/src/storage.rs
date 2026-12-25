@@ -177,6 +177,30 @@ pub fn list_profiles(db_path: String) -> Result<Vec<UserProfile>, StorageError> 
 }
 
 #[uniffi::export]
+pub fn get_profile(db_path: String, profile_id: i64) -> Result<UserProfile, StorageError> {
+    let conn = open_connection(&db_path)?;
+    let mut stmt = conn.prepare(
+        "SELECT id, name, height_cm, age, gender, unit FROM user_profiles WHERE id = ?1",
+    )?;
+    let profile = stmt
+        .query_row(params![profile_id], |row| {
+            Ok(UserProfile {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                height_cm: row.get(2)?,
+                age: row.get::<_, i64>(3)? as u32,
+                gender: str_to_gender(&row.get::<_, String>(4)?),
+                unit: str_to_unit(&row.get::<_, String>(5)?),
+            })
+        })
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => StorageError::NotFound { id: profile_id },
+            other => StorageError::from(other),
+        })?;
+    Ok(profile)
+}
+
+#[uniffi::export]
 pub fn insert_weight_record(
     db_path: String,
     record: WeightRecord,
