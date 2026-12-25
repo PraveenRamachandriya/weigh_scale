@@ -9,8 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
-# Local reference templates & personal readings (never commit)
+# Local reference templates, sample data & personal readings (never commit)
 template/
+sample_data/
 readings*.csv
 readings*.jsonl
 

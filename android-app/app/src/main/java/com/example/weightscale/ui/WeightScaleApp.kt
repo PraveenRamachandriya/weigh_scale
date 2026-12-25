@@ -1,28 +1,34 @@
 package com.example.weightscale.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
@@ -53,17 +60,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -93,6 +98,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -100,6 +106,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.weightscale.R
@@ -122,11 +129,11 @@ import uniffi.weight_scale_core.WeightRecord
 import uniffi.weight_scale_core.computeBodyMetrics
 import kotlin.math.abs
 
-// HIG-aligned semantic typography scale (min 11sp, >=1.3x line height, scales with Dynamic Type)
+// iOS HIG semantic typography scale (Large Title 34sp -> Caption 11.5sp, >=1.3x line height, Dynamic Type scaling)
 private val BodyWeighTypography = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
+    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold),
     titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
     bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
@@ -135,12 +142,13 @@ private val BodyWeighTypography = Typography(
     labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
 )
 
-// HIG grouped-surface semantic color tokens (Light & Dark, >= 4.5:1 contrast)
+// iOS HIG grouped-surface semantic palette (WCAG >= 4.5:1 in both Light & Dark modes)
 private data class HigColors(
     val isDark: Boolean,
     val systemGroupedBg: Color,
     val secondaryGroupedBg: Color,
     val tertiaryGroupedBg: Color,
+    val segmentedTrackBg: Color,
     val highlightFill: Color,
     val separator: Color,
     val label: Color,
@@ -160,10 +168,11 @@ private val LightHigColors = HigColors(
     systemGroupedBg = Color(0xFFF2F2F7),
     secondaryGroupedBg = Color(0xFFFFFFFF),
     tertiaryGroupedBg = Color(0xFFF2F2F7),
+    segmentedTrackBg = Color(0xFFE5E5EA),
     highlightFill = Color(0xFFE8F1FF),
-    separator = Color(0x2E3C3C43),
+    separator = Color(0x263C3C43),
     label = Color(0xFF000000),
-    secondaryLabel = Color(0xB33C3C43), // ~70% opacity -> > 5:1 on white/grouped gray
+    secondaryLabel = Color(0xB33C3C43),
     tint = Color(0xFF007AFF),
     systemRed = Color(0xFFD70015),
     systemGreen = Color(0xFF15803D),
@@ -179,10 +188,11 @@ private val DarkHigColors = HigColors(
     systemGroupedBg = Color(0xFF000000),
     secondaryGroupedBg = Color(0xFF1C1C1E),
     tertiaryGroupedBg = Color(0xFF2C2C2E),
+    segmentedTrackBg = Color(0xFF1C1C1E),
     highlightFill = Color(0xFF1A2D4A),
     separator = Color(0x66545458),
     label = Color(0xFFFFFFFF),
-    secondaryLabel = Color(0xB8EBEBF5), // ~72% opacity -> > 7:1 on dark card
+    secondaryLabel = Color(0xB8EBEBF5),
     tint = Color(0xFF0A84FF),
     systemRed = Color(0xFFFF453A),
     systemGreen = Color(0xFF30D158),
@@ -215,10 +225,6 @@ private val HigDarkColorScheme = darkColorScheme(
     error = DarkHigColors.systemRed,
 )
 
-/**
- * Dynamic health-zone background & hero gradient derived from BMI and Visceral
- * Fat Index, tuned for WCAG contrast in both Light and Dark themes.
- */
 private data class HealthZonePalette(
     val zoneLabel: String,
     val pageBg: Color,
@@ -323,8 +329,10 @@ fun WeightScaleApp(
     var recordPendingDelete by remember { mutableStateOf<WeightRecord?>(null) }
     var showUnpairConfirm by remember { mutableStateOf(false) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
+    var dismissedBanner by remember(bannerMessage) { mutableStateOf(false) }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    // iOS collapsing Large Navigation Title
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     val latestWeight = bleState.liveWeightKg ?: records.lastOrNull()?.weightKg
     val latestImp = bleState.impedanceOhm ?: records.lastOrNull()?.impedanceOhm
@@ -367,30 +375,38 @@ fun WeightScaleApp(
         label = "heroEnd",
     )
 
+    val visibleBanner = if (dismissedBanner) null else bannerMessage
+
     WeightScaleTheme(isDark = isDarkTheme) {
         val colors = LocalHigColors.current
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             containerColor = animatedPageBg,
             topBar = {
-                TopAppBar(
+                LargeTopAppBar(
                     scrollBehavior = scrollBehavior,
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    navigationIcon = {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 14.dp)
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                        ) {
                             Image(
                                 painter = painterResource(id = R.drawable.body_weigh_app_icon),
                                 contentDescription = null,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (selectedTab == 0) "Body Weigh" else "Trends",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.label,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
+                    },
+                    title = {
+                        Text(
+                            text = if (selectedTab == 0) "Summary" else "Trends",
+                            fontWeight = FontWeight.Bold,
+                            color = colors.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     actions = {
                         IconButton(
@@ -398,7 +414,7 @@ fun WeightScaleApp(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onToggleTheme()
                             },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                         ) {
                             Icon(
                                 imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -411,7 +427,7 @@ fun WeightScaleApp(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 showAddProfileSheet = true
                             },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
@@ -425,49 +441,32 @@ fun WeightScaleApp(
                                 onExportPdf()
                             },
                             enabled = records.isNotEmpty(),
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = "Export and share PDF report",
-                                tint = if (records.isNotEmpty()) colors.tint else colors.secondaryLabel.copy(alpha = 0.4f),
+                                tint = if (records.isNotEmpty()) colors.tint else colors.secondaryLabel.copy(alpha = 0.35f),
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.secondaryGroupedBg.copy(alpha = 0.92f),
-                        scrolledContainerColor = colors.secondaryGroupedBg.copy(alpha = 0.96f),
+                    colors = TopAppBarDefaults.largeTopAppBarColors(
+                        containerColor = animatedPageBg,
+                        scrolledContainerColor = colors.secondaryGroupedBg.copy(alpha = 0.94f),
+                        titleContentColor = colors.label,
                     ),
                 )
             },
             bottomBar = {
-                NavigationBar(
-                    containerColor = colors.secondaryGroupedBg.copy(alpha = 0.95f),
-                    tonalElevation = 0.dp,
-                ) {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = {
-                            if (selectedTab != 0) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedTab = 0
-                            }
-                        },
-                        icon = { Icon(Icons.Default.MonitorWeight, contentDescription = null) },
-                        label = { Text("Summary", style = MaterialTheme.typography.labelSmall) },
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = {
-                            if (selectedTab != 1) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedTab = 1
-                            }
-                        },
-                        icon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null) },
-                        label = { Text("Trends", style = MaterialTheme.typography.labelSmall) },
-                    )
-                }
+                IosTabBar(
+                    selectedTab = selectedTab,
+                    onSelectTab = { idx ->
+                        if (selectedTab != idx) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTab = idx
+                        }
+                    },
+                )
             },
         ) { innerPadding ->
             if (selectedTab == 0) {
@@ -477,7 +476,8 @@ fun WeightScaleApp(
                     profiles = profiles,
                     activeProfile = activeProfile,
                     metrics = metrics,
-                    bannerMessage = bannerMessage,
+                    bannerMessage = visibleBanner,
+                    onDismissBanner = { dismissedBanner = true },
                     pageBg = animatedPageBg,
                     heroColors = listOf(animatedHeroStart, animatedHeroMid, animatedHeroEnd),
                     zoneLabel = targetPalette.zoneLabel,
@@ -503,7 +503,8 @@ fun WeightScaleApp(
                     records = records,
                     stats = summaryStats,
                     selectedTimeframe = selectedTimeframe,
-                    bannerMessage = bannerMessage,
+                    bannerMessage = visibleBanner,
+                    onDismissBanner = { dismissedBanner = true },
                     pageBg = animatedPageBg,
                     onSelectTimeframe = { tf ->
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -518,14 +519,11 @@ fun WeightScaleApp(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onBackupDatabase()
                     },
-                    onRequestRestoreDatabase = {
-                        showRestoreConfirm = true
-                    },
+                    onRequestRestoreDatabase = { showRestoreConfirm = true },
                 )
             }
         }
 
-        // HIG Modal Sheet: Add Profile (swipe down or explicit close, proper numeric keyboards)
         if (showAddProfileSheet) {
             AddProfileModalSheet(
                 onDismiss = { showAddProfileSheet = false },
@@ -537,12 +535,10 @@ fun WeightScaleApp(
             )
         }
 
-        // HIG Modal Sheet: Methodology & Scientific References
         if (showMethodologySheet) {
             MethodologyModalSheet(onDismiss = { showMethodologySheet = false })
         }
 
-        // HIG Destructive Confirmation Alert: Delete reading (names exact reading)
         recordPendingDelete?.let { rec ->
             val tsShort = rec.timestamp.take(16).replace('T', ' ')
             AlertDialog(
@@ -578,7 +574,6 @@ fun WeightScaleApp(
             )
         }
 
-        // HIG Destructive Confirmation Alert: Restore database backup
         if (showRestoreConfirm) {
             AlertDialog(
                 onDismissRequest = { showRestoreConfirm = false },
@@ -609,7 +604,6 @@ fun WeightScaleApp(
             )
         }
 
-        // HIG Destructive Confirmation Alert: Unpair scale
         if (showUnpairConfirm) {
             val scaleName = bleState.pairedName ?: "your scale"
             AlertDialog(
@@ -643,6 +637,142 @@ fun WeightScaleApp(
     }
 }
 
+/**
+ * Authentic iOS-style translucent bottom tab bar (hairline top separator, tint-colored
+ * active glyph + 11pt label, zero Material purple pill indicator).
+ */
+@Composable
+private fun IosTabBar(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+) {
+    val colors = LocalHigColors.current
+    Surface(
+        color = colors.secondaryGroupedBg.copy(alpha = 0.94f),
+        shadowElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = colors.separator, thickness = 0.5.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(56.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IosTabItem(
+                    label = "Summary",
+                    icon = Icons.Default.MonitorWeight,
+                    isSelected = selectedTab == 0,
+                    onClick = { onSelectTab(0) },
+                    modifier = Modifier.weight(1f),
+                )
+                IosTabItem(
+                    label = "Trends",
+                    icon = Icons.AutoMirrored.Filled.ShowChart,
+                    isSelected = selectedTab == 1,
+                    onClick = { onSelectTab(1) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosTabItem(
+    label: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalHigColors.current
+    val contentColor = if (isSelected) colors.tint else colors.secondaryLabel
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics {
+                selected = isSelected
+                contentDescription = label
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(23.dp),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun InlineStatusBanner(
+    message: String?,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalHigColors.current
+    AnimatedVisibility(
+        visible = !message.isNullOrBlank(),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        if (!message.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = colors.highlightFill,
+                border = BorderStroke(0.6.dp, colors.tint.copy(alpha = 0.28f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.label,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Dismiss notification",
+                            tint = colors.secondaryLabel,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun BodyCompositionScreen(
     modifier: Modifier = Modifier,
@@ -651,6 +781,7 @@ private fun BodyCompositionScreen(
     activeProfile: UserProfile,
     metrics: BodyMetrics?,
     bannerMessage: String?,
+    onDismissBanner: () -> Unit,
     pageBg: Color,
     heroColors: List<Color>,
     zoneLabel: String,
@@ -665,12 +796,18 @@ private fun BodyCompositionScreen(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (!bannerMessage.isNullOrBlank()) {
+            item {
+                InlineStatusBanner(message = bannerMessage, onDismiss = onDismissBanner)
+            }
+        }
+
         if (profiles.size > 1) {
             item {
-                ProfileSegmentedStrip(
+                IosProfileSegmentedControl(
                     profiles = profiles,
                     activeProfile = activeProfile,
                     onSelectProfile = onSelectProfile,
@@ -689,7 +826,6 @@ private fun BodyCompositionScreen(
         item {
             BleControlCard(
                 bleState = bleState,
-                bannerMessage = bannerMessage,
                 onStartScan = onStartScan,
                 onStopScan = onStopScan,
                 onRequestUnpair = onRequestUnpair,
@@ -731,42 +867,60 @@ private fun BodyCompositionScreen(
 
         item { HowWeMeasureCard(onClick = onOpenMethodology) }
         item { LegalDisclaimerCard() }
+        item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 }
 
+/**
+ * Authentic iOS UISegmentedControl-style profile switcher: single muted track
+ * with an elevated selected pill (scrolls gracefully if > 4 profiles).
+ */
 @Composable
-private fun ProfileSegmentedStrip(
+private fun IosProfileSegmentedControl(
     profiles: List<UserProfile>,
     activeProfile: UserProfile,
     onSelectProfile: (UserProfile) -> Unit,
 ) {
     val colors = LocalHigColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val useEqualWeights = profiles.size <= 4
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = colors.segmentedTrackBg,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        profiles.forEach { profile ->
-            val selected = profile.id == activeProfile.id
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (selected) colors.tint else colors.secondaryGroupedBg,
-                border = if (selected) null else BorderStroke(0.8.dp, colors.separator),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Tab) { onSelectProfile(profile) },
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (useEqualWeights) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            profiles.forEach { profile ->
+                val isSelected = profile.id == activeProfile.id
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (isSelected) colors.secondaryGroupedBg else Color.Transparent,
+                    shadowElevation = if (isSelected && !colors.isDark) 1.5.dp else 0.dp,
+                    modifier = Modifier
+                        .then(if (useEqualWeights) Modifier.weight(1f) else Modifier)
+                        .defaultMinSize(minHeight = 38.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable(role = Role.Tab) { onSelectProfile(profile) }
+                        .semantics { selected = isSelected },
                 ) {
-                    Text(
-                        text = profile.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Color.White else colors.label,
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) colors.label else colors.secondaryLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -785,14 +939,13 @@ private fun ProfileHeroBanner(
             .clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(colors = heroColors)),
     ) {
-        // Decorative arcs hidden from screen readers per HIG accessibility rules
         Canvas(
             modifier = Modifier
                 .matchParentSize()
                 .clearAndSetSemantics { },
         ) {
-            val center = Offset(size.width * 0.80f, size.height * 0.92f)
-            listOf(92f, 156f, 222f).forEach { r ->
+            val center = Offset(size.width * 0.82f, size.height * 0.90f)
+            listOf(88f, 152f, 218f).forEach { r ->
                 drawCircle(
                     color = Color.White.copy(alpha = 0.08f),
                     radius = r,
@@ -802,41 +955,41 @@ private fun ProfileHeroBanner(
             }
         }
 
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+            // Dedicated top capsule row so "Body Composition" never wraps awkwardly
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Body Composition",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Profile: ${profile.name}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.86f),
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White.copy(alpha = 0.20f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = zoneLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                    )
-                }
+                Text(
+                    text = zoneLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Body Composition",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Profile: ${profile.name}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.86f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(18.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -862,14 +1015,15 @@ private fun HeroStatColumn(value: String, label: String) {
     ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
             color = Color.White,
+            maxLines = 1,
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.82f),
+            maxLines = 1,
         )
     }
 }
@@ -877,7 +1031,6 @@ private fun HeroStatColumn(value: String, label: String) {
 @Composable
 private fun BleControlCard(
     bleState: BleUiState,
-    bannerMessage: String?,
     onStartScan: () -> Unit,
     onStopScan: () -> Unit,
     onRequestUnpair: () -> Unit,
@@ -916,11 +1069,15 @@ private fun BleControlCard(
                         text = bleState.pairedName ?: "Body Weigh Scale",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = bannerMessage ?: bleState.status,
+                        text = bleState.status,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.secondaryLabel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -929,20 +1086,22 @@ private fun BleControlCard(
                 if (bleState.pairedAddress != null && !bleState.isConnected) {
                     TextButton(
                         onClick = onRequestUnpair,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 44.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                     ) {
                         Text(
                             "Unpair",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.systemRed,
+                            maxLines = 1,
                         )
                     }
                 }
                 Button(
                     onClick = if (isActive) onStopScan else onStartScan,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isActive) colors.systemRed else colors.tint,
                         contentColor = Color.White,
@@ -951,6 +1110,7 @@ private fun BleControlCard(
                     Text(
                         text = if (isActive) "Stop" else "Scan",
                         style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
                     )
                 }
             }
@@ -990,10 +1150,11 @@ private fun OverviewSummaryCard(metrics: BodyMetrics) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = "%.2f".format(metrics.weightKg),
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.label,
+                        maxLines = 1,
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "kg",
                         style = MaterialTheme.typography.bodyMedium,
@@ -1005,7 +1166,7 @@ private fun OverviewSummaryCard(metrics: BodyMetrics) {
 
             Box(
                 modifier = Modifier
-                    .width(1.dp)
+                    .width(0.8.dp)
                     .height(58.dp)
                     .background(colors.separator),
             )
@@ -1023,8 +1184,9 @@ private fun OverviewSummaryCard(metrics: BodyMetrics) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = metrics.bodyScore.toString(),
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                         color = scoreColor,
+                        maxLines = 1,
                     )
                     Text(
                         text = " /100",
@@ -1037,6 +1199,8 @@ private fun OverviewSummaryCard(metrics: BodyMetrics) {
                     text = metrics.bodyScoreLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = scoreColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1046,7 +1210,7 @@ private fun OverviewSummaryCard(metrics: BodyMetrics) {
         MetricGridRow(
             listOf(
                 TileSpec(title = "BMI", value = "%.2f".format(metrics.bmi)),
-                TileSpec(title = "Obesity", value = metrics.obesityClass),
+                TileSpec(title = "Obesity", value = metrics.obesityClass, isTextValue = true),
                 TileSpec(title = "Body Age", value = metrics.bodyAge.toString(), subtext = ageDeltaText),
             ),
         )
@@ -1070,7 +1234,7 @@ private fun BodyFatSectionCard(metrics: BodyMetrics) {
         MetricGridRow(
             listOf(
                 TileSpec("Visceral Fat", "%.2f".format(metrics.visceralFat), status = metrics.visceralFatStatus),
-                TileSpec("Obesity Level", metrics.obesityLevel),
+                TileSpec("Obesity Level", metrics.obesityLevel, isTextValue = true),
                 null,
             ),
         )
@@ -1165,6 +1329,7 @@ private fun GoalSectionCard(metrics: BodyMetrics) {
                     unit = "kg",
                     background = colors.highlightFill,
                     valueColor = colors.tint,
+                    subtext = "recommended",
                 ),
                 TileSpec(
                     title = "Weight Control",
@@ -1319,6 +1484,7 @@ private data class TileSpec(
     val subtext: String? = null,
     val background: Color? = null,
     val valueColor: Color? = null,
+    val isTextValue: Boolean = false,
 )
 
 @Composable
@@ -1332,7 +1498,7 @@ private fun InsetGroupedCard(
         color = colors.secondaryGroupedBg,
         shape = RoundedCornerShape(16.dp),
         shadowElevation = 0.dp,
-        border = BorderStroke(0.6.dp, colors.separator),
+        border = BorderStroke(0.5.dp, colors.separator),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             content()
@@ -1364,27 +1530,41 @@ private fun SectionHeader(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.label,
+                maxLines = 1,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.secondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+/**
+ * Equal-height iOS grid row (`IntrinsicSize.Max` + `fillMaxHeight`) so every
+ * tile aligns top-and-bottom cleanly without jagged heights.
+ */
 @Composable
 private fun MetricGridRow(tiles: List<TileSpec?>) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         tiles.forEach { spec ->
             if (spec == null) {
                 Spacer(modifier = Modifier.weight(1f))
             } else {
-                MetricTile(spec = spec, modifier = Modifier.weight(1f))
+                MetricTile(
+                    spec = spec,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
             }
         }
     }
@@ -1409,25 +1589,41 @@ private fun MetricTile(spec: TileSpec, modifier: Modifier = Modifier) {
             append(spec.subtext)
         }
     }
+    val valueStyle = if (spec.isTextValue) {
+        MaterialTheme.typography.labelLarge.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+    } else {
+        MaterialTheme.typography.titleMedium.copy(
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum",
+        )
+    }
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(spec.background ?: colors.tertiaryGroupedBg)
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { contentDescription = spoken },
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = spec.title,
             style = MaterialTheme.typography.labelSmall,
             color = colors.secondaryLabel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = spec.value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                style = valueStyle,
                 color = spec.valueColor ?: colors.label,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
             if (!spec.unit.isNullOrBlank()) {
                 Spacer(modifier = Modifier.width(3.dp))
@@ -1435,6 +1631,8 @@ private fun MetricTile(spec: TileSpec, modifier: Modifier = Modifier) {
                     text = spec.unit,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.secondaryLabel,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(bottom = 1.dp),
                 )
             }
@@ -1448,15 +1646,13 @@ private fun MetricTile(spec: TileSpec, modifier: Modifier = Modifier) {
                 text = spec.subtext,
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.secondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-/**
- * HIG accessibility rule: never convey status through color alone — pair color
- * with a distinct icon glyph and a clear word.
- */
 @Composable
 private fun StatusBadge(status: MetricStatus) {
     val colors = LocalHigColors.current
@@ -1480,6 +1676,8 @@ private fun StatusBadge(status: MetricStatus) {
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = color,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -1490,31 +1688,39 @@ private fun HigSegmentedTimeframePicker(
     onSelect: (Timeframe) -> Unit,
 ) {
     val colors = LocalHigColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.tertiaryGroupedBg)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = colors.segmentedTrackBg,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Timeframe.entries.forEach { tf ->
-            val isSelected = tf == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 40.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (isSelected) colors.secondaryGroupedBg else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(tf) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = tf.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) colors.label else colors.secondaryLabel,
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Timeframe.entries.forEach { tf ->
+                val isSelected = tf == selected
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (isSelected) colors.secondaryGroupedBg else Color.Transparent,
+                    shadowElevation = if (isSelected && !colors.isDark) 1.5.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 38.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable(role = Role.Tab) { onSelect(tf) },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = tf.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) colors.label else colors.secondaryLabel,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1528,6 +1734,7 @@ private fun TrendsHistoryScreen(
     stats: SummaryStats?,
     selectedTimeframe: Timeframe,
     bannerMessage: String?,
+    onDismissBanner: () -> Unit,
     pageBg: Color,
     onSelectTimeframe: (Timeframe) -> Unit,
     onRequestDeleteRecord: (WeightRecord) -> Unit,
@@ -1540,16 +1747,12 @@ private fun TrendsHistoryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (!bannerMessage.isNullOrBlank()) {
             item {
-                Text(
-                    text = bannerMessage,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.tint,
-                )
+                InlineStatusBanner(message = bannerMessage, onDismiss = onDismissBanner)
             }
         }
 
@@ -1589,7 +1792,6 @@ private fun TrendsHistoryScreen(
             }
         }
 
-        // Primary action filled with tint; Backup & Restore via Android Storage Access Framework (Google Drive / Files)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
@@ -1598,7 +1800,7 @@ private fun TrendsHistoryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.tint,
                         contentColor = Color.White,
@@ -1614,22 +1816,22 @@ private fun TrendsHistoryScreen(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                     ) {
                         Icon(Icons.Default.CloudUpload, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Backup DB", style = MaterialTheme.typography.labelLarge)
+                        Text("Backup DB", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onRequestRestoreDatabase,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                     ) {
                         Icon(Icons.Default.CloudDownload, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Restore DB", style = MaterialTheme.typography.labelLarge)
+                        Text("Restore DB", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
                 }
             }
@@ -1653,7 +1855,6 @@ private fun TrendsHistoryScreen(
             }
         }
 
-        // Inset Grouped List for History (iOS Settings/Health list style with hairline dividers)
         item {
             Text(
                 text = "HISTORY",
@@ -1682,7 +1883,7 @@ private fun TrendsHistoryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.secondaryGroupedBg,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(0.6.dp, colors.separator),
+                    border = BorderStroke(0.5.dp, colors.separator),
                 ) {
                     Column {
                         reversed.forEachIndexed { idx, rec ->
@@ -1699,9 +1900,11 @@ private fun TrendsHistoryScreen(
                                         text = "%.2f kg".format(rec.weightKg) +
                                             (rec.bmi?.let { "  ·  BMI %.2f".format(it) } ?: "") +
                                             (rec.bodyFatPct?.let { "  ·  Fat %.1f%%".format(it) } ?: ""),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = rec.timestamp.take(19).replace('T', ' '),
@@ -1711,7 +1914,7 @@ private fun TrendsHistoryScreen(
                                 }
                                 IconButton(
                                     onClick = { onRequestDeleteRecord(rec) },
-                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
@@ -1723,7 +1926,7 @@ private fun TrendsHistoryScreen(
                             if (idx < reversed.lastIndex) {
                                 HorizontalDivider(
                                     color = colors.separator,
-                                    thickness = 0.6.dp,
+                                    thickness = 0.5.dp,
                                     modifier = Modifier.padding(start = 16.dp),
                                 )
                             }
@@ -1732,6 +1935,8 @@ private fun TrendsHistoryScreen(
                 }
             }
         }
+
+        item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 }
 
@@ -1746,7 +1951,12 @@ private fun SummaryStatItem(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = colors.secondaryLabel)
         Spacer(modifier = Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.labelLarge, color = colors.label)
+        Text(
+            value,
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            color = colors.label,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1823,7 +2033,7 @@ private fun MethodologyModalSheet(onDismiss: () -> Unit) {
                 )
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                 ) {
                     Text("Done", style = MaterialTheme.typography.labelLarge, color = colors.tint)
                 }
@@ -1894,7 +2104,7 @@ private fun AddProfileModalSheet(
                 Text("New Profile", style = MaterialTheme.typography.titleLarge, color = colors.label)
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
                 ) {
                     Text("Cancel", style = MaterialTheme.typography.labelLarge, color = colors.secondaryLabel)
                 }
@@ -1934,31 +2144,37 @@ private fun AddProfileModalSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // HIG-style Gender Segmented Control
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.tertiaryGroupedBg)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.segmentedTrackBg,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                listOf(Gender.MALE to "Male", Gender.FEMALE to "Female").forEach { (g, label) ->
-                    val isSelected = gender == g
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 44.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (isSelected) colors.secondaryGroupedBg else Color.Transparent)
-                            .clickable(role = Role.Tab) { gender = g },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) colors.label else colors.secondaryLabel,
-                        )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(Gender.MALE to "Male", Gender.FEMALE to "Female").forEach { (g, label) ->
+                        val isSelected = gender == g
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isSelected) colors.secondaryGroupedBg else Color.Transparent,
+                            shadowElevation = if (isSelected && !colors.isDark) 1.5.dp else 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 42.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable(role = Role.Tab) { gender = g },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isSelected) colors.label else colors.secondaryLabel,
+                                )
+                            }
+                        }
                     }
                 }
             }

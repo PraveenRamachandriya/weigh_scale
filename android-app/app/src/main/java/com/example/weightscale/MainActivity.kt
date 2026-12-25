@@ -37,6 +37,9 @@ import uniffi.weight_scale_core.upsertProfile
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 class MainActivity : ComponentActivity() {
@@ -271,7 +274,9 @@ class MainActivity : ComponentActivity() {
             try {
                 val outDir = File(cacheDir, "exports").apply { mkdirs() }
                 val safeName = activeProfile.name.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
-                val outFile = File(outDir, "body_weigh_${safeName}_report.pdf")
+                val exportStamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))
+                val tzOffsetMinutes = ZonedDateTime.now().offset.totalSeconds / 60
+                val outFile = File(outDir, "body_weigh_${safeName}_${exportStamp}.pdf")
                 exportProfilePdf(
                     dbPath = dbPath,
                     profileId = activeProfile.id,
@@ -279,6 +284,7 @@ class MainActivity : ComponentActivity() {
                     outputPath = outFile.absolutePath,
                     fromIso = null,
                     toIso = null,
+                    tzOffsetMinutes = tzOffsetMinutes,
                 )
                 withContext(Dispatchers.Main) {
                     val uri = FileProvider.getUriForFile(

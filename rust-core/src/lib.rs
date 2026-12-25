@@ -191,9 +191,16 @@ mod tests {
         assert!((stats.net_change_kg - (-1.3)).abs() < 0.01);
 
         let pdf_path = dir.path().join("report.pdf").to_string_lossy().to_string();
-        let exported =
-            export_profile_pdf(db.clone(), p_male.id, "Default".into(), pdf_path.clone(), None, None)
-                .unwrap();
+        let exported = export_profile_pdf(
+            db.clone(),
+            p_male.id,
+            "Default".into(),
+            pdf_path.clone(),
+            None,
+            None,
+            Some(330),
+        )
+        .unwrap();
         let bytes = std::fs::read(&exported).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
         // Embedded 360x404 RGB logo + vector layout produces a substantial PDF

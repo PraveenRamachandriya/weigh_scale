@@ -14,6 +14,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
+use chrono::{DateTime, FixedOffset, Local, Utc};
 use printpdf::path::{PaintMode, WindingOrder};
 use printpdf::{
     BuiltinFont, Color, ColorBits, ColorSpace, Image, ImageTransform, ImageXObject,
@@ -177,13 +178,56 @@ fn draw_logo_top_right(layer: &PdfLayerReference) {
     );
 }
 
+fn resolve_timezone(tz_offset_minutes: Option<i32>) -> FixedOffset {
+    let offset_secs = tz_offset_minutes
+        .map(|mins| mins.saturating_mul(60))
+        .unwrap_or_else(|| Local::now().offset().local_minus_utc());
+    FixedOffset::east_opt(offset_secs)
+        .unwrap_or_else(|| FixedOffset::east_opt(0).expect("UTC offset is always valid"))
+}
+
+fn format_tz_label(offset: FixedOffset) -> String {
+    let total_mins = offset.local_minus_utc() / 60;
+    if total_mins == 0 {
+        return "UTC".to_string();
+    }
+    let sign = if total_mins >= 0 { '+' } else { '-' };
+    let abs_mins = total_mins.abs();
+    format!("UTC{}{:02}:{:02}", sign, abs_mins / 60, abs_mins % 60)
+}
+
+fn format_tz_short(offset: FixedOffset) -> String {
+    let total_mins = offset.local_minus_utc() / 60;
+    if total_mins == 0 {
+        return "UTC".to_string();
+    }
+    let sign = if total_mins >= 0 { '+' } else { '-' };
+    let abs_mins = total_mins.abs();
+    format!("{}{:02}:{:02}", sign, abs_mins / 60, abs_mins % 60)
+}
+
+fn format_timestamp_local(raw_ts: &str, offset: FixedOffset, include_seconds: bool) -> String {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(raw_ts) {
+        let local_dt = dt.with_timezone(&offset);
+        return if include_seconds {
+            local_dt.format("%Y-%m-%d %H:%M:%S").to_string()
+        } else {
+            local_dt.format("%Y-%m-%d %H:%M").to_string()
+        };
+    }
+    let take_len = if include_seconds { 19 } else { 16 };
+    raw_ts.chars().take(take_len).collect::<String>().replace('T', " ")
+}
+
 fn draw_disclaimer_footer(
     layer: &PdfLayerReference,
     font_bold: &IndirectFontRef,
     font_regular: &IndirectFontRef,
+    exported_at_label: &str,
+    page_num: usize,
 ) {
     let box_x = 12.0;
-    let box_y = 7.0;
+    let box_y = 7.5;
     let box_w = 186.0;
     let box_h = 17.5;
     fill_rect(layer, box_x, box_y, box_w, box_h, rgb(247, 248, 250));
@@ -203,8 +247,28 @@ fn draw_disclaimer_footer(
         draw_text(layer, line, 5.8, box_x + 2.5, ty, font_regular, rgb(75, 85, 99));
         ty -= 2.9;
     }
+
+    draw_text(
+        layer,
+        &format!("Body Weigh Report  |  Exported: {exported_at_label}"),
+        6.2,
+        box_x,
+        3.6,
+        font_regular,
+        rgb(100, 112, 124),
+    );
+    draw_text(
+        layer,
+        &format!("Page {page_num}"),
+        6.2,
+        186.5,
+        3.6,
+        font_bold,
+        rgb(100, 112, 124),
+    );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_page_header(
     layer: &PdfLayerReference,
     font_bold: &IndirectFontRef,
@@ -212,6 +276,7 @@ fn draw_page_header(
     title_label: &str,
     profile: Option<&UserProfile>,
     latest_ts: &str,
+    exported_ts: &str,
 ) {
     let brand_dark = rgb(15, 39, 43);
     let accent_blue = rgb(15, 76, 129);
@@ -243,20 +308,23 @@ fn draw_page_header(
         .unwrap_or_else(|| "-".to_string());
     let gender_str = profile.map(|p| gender_label(p.gender)).unwrap_or("-");
 
-    draw_text(layer, "Name:", 8.2, 12.0, 269.2, font_bold, brand_dark);
-    draw_text(layer, name_str, 8.2, 24.0, 269.2, font_regular, brand_dark);
+    draw_text(layer, "Name:", 8.0, 12.0, 269.2, font_bold, brand_dark);
+    draw_text(layer, name_str, 8.0, 24.0, 269.2, font_regular, brand_dark);
 
-    draw_text(layer, "Height:", 8.2, 12.0, 264.2, font_bold, brand_dark);
-    draw_text(layer, &height_str, 8.2, 24.5, 264.2, font_regular, brand_dark);
+    draw_text(layer, "Exported:", 8.0, 104.0, 269.2, font_bold, brand_dark);
+    draw_text(layer, exported_ts, 7.6, 128.0, 269.2, font_regular, brand_dark);
 
-    draw_text(layer, "Age:", 8.2, 46.0, 264.2, font_bold, brand_dark);
-    draw_text(layer, &age_str, 8.2, 54.5, 264.2, font_regular, brand_dark);
+    draw_text(layer, "Height:", 8.0, 12.0, 264.2, font_bold, brand_dark);
+    draw_text(layer, &height_str, 8.0, 24.0, 264.2, font_regular, brand_dark);
 
-    draw_text(layer, "Gender:", 8.2, 74.0, 264.2, font_bold, brand_dark);
-    draw_text(layer, gender_str, 8.2, 87.5, 264.2, font_regular, brand_dark);
+    draw_text(layer, "Age:", 8.0, 45.0, 264.2, font_bold, brand_dark);
+    draw_text(layer, &age_str, 8.0, 53.0, 264.2, font_regular, brand_dark);
 
-    draw_text(layer, "Test Date/Time:", 8.2, 108.0, 264.2, font_bold, brand_dark);
-    draw_text(layer, latest_ts, 8.2, 132.5, 264.2, font_regular, brand_dark);
+    draw_text(layer, "Gender:", 8.0, 71.0, 264.2, font_bold, brand_dark);
+    draw_text(layer, gender_str, 8.0, 84.0, 264.2, font_regular, brand_dark);
+
+    draw_text(layer, "Test Date/Time:", 8.0, 104.0, 264.2, font_bold, brand_dark);
+    draw_text(layer, latest_ts, 7.6, 128.0, 264.2, font_regular, brand_dark);
 
     draw_line(layer, 12.0, 261.2, 198.0, 261.2, rgb(180, 192, 204), 0.7);
 }
@@ -378,6 +446,9 @@ fn draw_checkbox(
 }
 
 /// Export full Body Weigh report directly from SQLite into a formatted A4 PDF.
+///
+/// Pass `tz_offset_minutes` (device's local UTC offset in minutes, e.g. `+330` for IST)
+/// so all report timestamps render in local time; pass `None` to use the host's local offset.
 #[uniffi::export]
 pub fn export_profile_pdf(
     db_path: String,
@@ -386,6 +457,7 @@ pub fn export_profile_pdf(
     output_path: String,
     from_iso: Option<String>,
     to_iso: Option<String>,
+    tz_offset_minutes: Option<i32>,
 ) -> Result<String, PdfExportError> {
     let records = query_weight_records(db_path.clone(), profile_id, from_iso, to_iso).map_err(|e| {
         PdfExportError::Storage {
@@ -393,7 +465,7 @@ pub fn export_profile_pdf(
         }
     })?;
     let profile = get_profile(db_path, profile_id).ok();
-    generate_detailed_pdf(records, profile_name, profile, output_path)
+    generate_detailed_pdf(records, profile_name, profile, output_path, tz_offset_minutes)
 }
 
 /// Generate an A4 PDF report from a list of `WeightRecord`s.
@@ -403,7 +475,7 @@ pub fn generate_pdf_report(
     title_label: String,
     output_path: String,
 ) -> Result<String, PdfExportError> {
-    generate_detailed_pdf(records, title_label, None, output_path)
+    generate_detailed_pdf(records, title_label, None, output_path, None)
 }
 
 fn generate_detailed_pdf(
@@ -411,6 +483,7 @@ fn generate_detailed_pdf(
     title_label: String,
     profile: Option<UserProfile>,
     output_path: String,
+    tz_offset_minutes: Option<i32>,
 ) -> Result<String, PdfExportError> {
     if records.is_empty() {
         return Err(PdfExportError::NoRecords);
@@ -442,13 +515,20 @@ fn generate_detailed_pdf(
             detail: e.to_string(),
         })?;
 
+    let tz_offset = resolve_timezone(tz_offset_minutes);
+    let tz_short = format_tz_short(tz_offset);
+    let tz_label = format_tz_label(tz_offset);
+
+    let now_local = Utc::now().with_timezone(&tz_offset);
+    let exported_ts_header = format!("{} ({})", now_local.format("%Y-%m-%d %H:%M:%S"), tz_short);
+    let exported_ts_footer = format!("{} ({})", now_local.format("%Y-%m-%d %H:%M:%S"), tz_label);
+
     let latest = records.last().ok_or(PdfExportError::NoRecords)?;
-    let latest_ts: String = latest
-        .timestamp
-        .chars()
-        .take(19)
-        .collect::<String>()
-        .replace('T', " ");
+    let latest_ts = format!(
+        "{} ({})",
+        format_timestamp_local(&latest.timestamp, tz_offset, true),
+        tz_short
+    );
 
     let fallback_profile = UserProfile {
         id: 0,
@@ -468,6 +548,7 @@ fn generate_detailed_pdf(
         None,
     );
 
+    let mut page_num: usize = 1;
     let layer = doc.get_page(page1).get_layer(layer1);
     draw_page_header(
         &layer,
@@ -476,6 +557,7 @@ fn generate_detailed_pdf(
         &title_label,
         profile.as_ref(),
         &latest_ts,
+        &exported_ts_header,
     );
 
     let dark = rgb(20, 32, 42);
@@ -804,7 +886,7 @@ fn generate_detailed_pdf(
     let draw_history_header = |l: &PdfLayerReference, y_pos: f32| {
         fill_rect(l, 12.0, y_pos - 1.2, 186.0, 4.8, rgb(172, 182, 194));
         let white = rgb(255, 255, 255);
-        draw_text(l, "Date", 7.0, 13.5, y_pos, &font_bold, white);
+        draw_text(l, "Date & Time", 7.0, 13.5, y_pos, &font_bold, white);
         draw_text(l, "Wt(kg)", 7.0, 42.0, y_pos, &font_bold, white);
         draw_text(l, "BMI", 7.0, 56.5, y_pos, &font_bold, white);
         draw_text(l, "Fat%", 7.0, 68.5, y_pos, &font_bold, white);
@@ -819,7 +901,8 @@ fn generate_detailed_pdf(
     };
 
     if ty < 34.0 {
-        draw_disclaimer_footer(&current_layer, &font_bold, &font_regular);
+        draw_disclaimer_footer(&current_layer, &font_bold, &font_regular, &exported_ts_footer, page_num);
+        page_num += 1;
         let (next_page, next_layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer 1");
         current_layer = doc.get_page(next_page).get_layer(next_layer);
         draw_page_header(
@@ -829,6 +912,7 @@ fn generate_detailed_pdf(
             &title_label,
             profile.as_ref(),
             &latest_ts,
+            &exported_ts_header,
         );
         ty = 254.0;
         draw_text(&current_layer, "History Log (Continued)", 9.5, 12.0, ty, &font_bold, dark);
@@ -840,7 +924,8 @@ fn generate_detailed_pdf(
 
     for (idx, rec) in records.iter().rev().enumerate() {
         if ty < 28.0 {
-            draw_disclaimer_footer(&current_layer, &font_bold, &font_regular);
+            draw_disclaimer_footer(&current_layer, &font_bold, &font_regular, &exported_ts_footer, page_num);
+            page_num += 1;
             let (next_page, next_layer) = doc.add_page(Mm(210.0), Mm(297.0), "Layer 1");
             current_layer = doc.get_page(next_page).get_layer(next_layer);
             draw_page_header(
@@ -850,6 +935,7 @@ fn generate_detailed_pdf(
                 &title_label,
                 profile.as_ref(),
                 &latest_ts,
+                &exported_ts_header,
             );
             ty = 254.0;
             draw_text(&current_layer, "History Log (Continued)", 9.5, 12.0, ty, &font_bold, dark);
@@ -870,7 +956,7 @@ fn generate_detailed_pdf(
             rec.impedance_ohm,
             None,
         );
-        let ts_short: String = rec.timestamp.chars().take(16).collect::<String>().replace('T', " ");
+        let ts_short = format_timestamp_local(&rec.timestamp, tz_offset, false);
         let imp_str = rec
             .impedance_ohm
             .map(|v| format!("{v:.0}"))
@@ -891,7 +977,7 @@ fn generate_detailed_pdf(
         ty -= 4.4;
     }
 
-    draw_disclaimer_footer(&current_layer, &font_bold, &font_regular);
+    draw_disclaimer_footer(&current_layer, &font_bold, &font_regular, &exported_ts_footer, page_num);
 
     let file = File::create(&output_path).map_err(|e| PdfExportError::Io {
         detail: e.to_string(),
