@@ -13,11 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import com.example.weightscale.backup.BackupManager
 import com.example.weightscale.ble.BleManager
-import com.example.weightscale.drive.DriveSyncManager
 import com.example.weightscale.ui.Timeframe
 import com.example.weightscale.ui.WeightScaleApp
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,12 +36,12 @@ import uniffi.weight_scale_core.queryWeightRecords
 import uniffi.weight_scale_core.upsertProfile
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 class MainActivity : ComponentActivity() {
     private lateinit var dbPath: String
     private lateinit var bleManager: BleManager
-    private lateinit var driveSyncManager: DriveSyncManager
 
     private var profiles by mutableStateOf<List<UserProfile>>(emptyList())
     private var activeProfile by mutableStateOf(
@@ -70,17 +69,37 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    @Suppress("DEPRECATION")
-    private val driveSignInLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-            try {
-                val account = task.result
-                if (account != null) {
-                    uploadDatabaseToDrive(account)
-                }
-            } catch (exc: Exception) {
-                bannerMessage = "Google Sign-In failed: ${exc.message}"
+    // Zero-config Storage Access Framework backup (supports Google Drive, Downloads, SD card, etc.)
+    private val backupDocumentLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-sqlite3")) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch {
+                val res = BackupManager.backupDatabaseToUri(this@MainActivity, File(dbPath), uri)
+                bannerMessage = res.fold(
+                    onSuccess = { "$it (saved to selected location)" },
+                    onFailure = { "Backup failed: ${it.message}" },
+                )
+            }
+        }
+
+    private val restoreDocumentLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch {
+                val res = BackupManager.restoreDatabaseFromUri(this@MainActivity, uri, File(dbPath))
+                res.fold(
+                    onSuccess = { msg ->
+                        withContext(Dispatchers.IO) {
+                            initDatabase(dbPath)
+                        }
+                        ensureDefaultProfiles()
+                        refreshRecords()
+                        bannerMessage = msg
+                    },
+                    onFailure = { err ->
+                        bannerMessage = "Restore failed: ${err.message}"
+                    },
+                )
             }
         }
 
@@ -95,7 +114,6 @@ class MainActivity : ComponentActivity() {
         initDatabase(dbPath)
         ensureDefaultProfiles()
 
-        driveSyncManager = DriveSyncManager(this)
         bleManager = BleManager(this) { weightKg, rawUnit, impOhm, algId, hrBpm, devAddr ->
             lifecycleScope.launch(Dispatchers.IO) {
                 val p = activeProfile
@@ -181,7 +199,7 @@ class MainActivity : ComponentActivity() {
                 onStopScan = { bleManager.stop() },
                 onUnpairDevice = {
                     bleManager.clearPairedDevice()
-                    bannerMessage = "Cleared paired scale — next scan discovers any SSW526"
+                    bannerMessage = "Cleared paired scale — next scan discovers any compatible scale"
                 },
                 onDeleteRecord = { id ->
                     lifecycleScope.launch(Dispatchers.IO) {
@@ -190,7 +208,13 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onExportPdf = { exportAndSharePdf() },
-                onBackupDrive = { startDriveBackup() },
+                onBackupDatabase = {
+                    val filename = "body_weigh_backup_${LocalDate.now()}.db"
+                    backupDocumentLauncher.launch(filename)
+                },
+                onRestoreDatabase = {
+                    restoreDocumentLauncher.launch(arrayOf("*/*"))
+                },
             )
         }
     }
@@ -274,31 +298,6 @@ class MainActivity : ComponentActivity() {
                     bannerMessage = "PDF export failed: ${exc.message}"
                 }
             }
-        }
-    }
-
-    private fun startDriveBackup() {
-        val account = driveSyncManager.getSignedInAccount()
-        if (account != null) {
-            uploadDatabaseToDrive(account)
-        } else {
-            driveSignInLauncher.launch(driveSyncManager.getSignInIntent())
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun uploadDatabaseToDrive(account: com.google.android.gms.auth.api.signin.GoogleSignInAccount) {
-        lifecycleScope.launch {
-            bannerMessage = "Uploading local SQLite backup to Google Drive..."
-            val result = driveSyncManager.uploadFile(
-                account = account,
-                file = File(dbPath),
-                mimeType = "application/x-sqlite3",
-            )
-            bannerMessage = result.fold(
-                onSuccess = { it },
-                onFailure = { "Drive backup error: ${it.message}" },
-            )
         }
     }
 }

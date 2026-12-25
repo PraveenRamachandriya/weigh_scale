@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.weightscale"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -67,10 +67,6 @@ dependencies {
     // Vico Material 3 charts
     implementation("com.patrykandpatrick.vico:compose-m3:2.0.0")
     implementation("com.patrykandpatrick.vico:core:2.0.0")
-
-    // Google OAuth (drive.file scope) + OkHttp for Drive REST v3 uploads
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

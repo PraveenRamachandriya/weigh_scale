@@ -105,9 +105,9 @@ Switch to the **Trends & History** bottom tab:
   - Multi-page historical log table (`Date`, `Wt`, `BMI`, `Fat%`, `Mus`, `Bone`, `H2O%`, `Prot%`, `BMR`, `VFat`, `Imp`)
 - Android's native **ShareSheet** opens automatically so you can save to Downloads, email, or message the PDF.
 
-### 6. Backup to Google Drive (Optional)
-- In **Trends & History**, tap **Drive Backup** to sign in with Google (`drive.file` scope — the app can only access files it uploads itself) and upload your local SQLite database (`weight_scale.db`).
-- *Developer setup note:* For Google Sign-In to work on self-built APKs, create an Android OAuth 2.0 Client ID for package `com.example.weightscale` (with your debug/release SHA-1 fingerprint) in Google Cloud Console and enable the **Google Drive API**. All other app features work 100% offline without any Google Cloud setup.
+### 6. Backup & Restore Database (Google Drive / Files — Zero Setup)
+- In the **Trends** tab, tap **Backup DB** to open Android's native system file picker (Storage Access Framework), where you can save `body_weigh_backup_YYYY-MM-DD.db` directly to **Google Drive**, Downloads, or an SD card — with **zero Google OAuth setup** and **zero Internet permission** required by the app.
+- Tap **Restore DB** to pick any saved `.db` backup from Google Drive or local storage (the app validates the SQLite header before replacing local data).
 
 ---
 
@@ -293,6 +293,6 @@ uv run pytest
 This project is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) for the full license text and [NOTICE.md](NOTICE.md) for a complete breakdown of all third-party libraries (Rust, Android/Kotlin, Python), upstream GPL-3.0 protocol attributions (`openScale`, `ble-scale-sync`), UI/PDF layout notices, and Google Play Services notes.
 
 - **Upstream GPL-3.0 Attributions:** AC 27 BLE framing and WLA07 BIA regression constants adapted from [openScale](https://github.com/oliexdev/openScale) and [ble-scale-sync](https://github.com/KristianP26/ble-scale-sync).
-- **Core Libraries:** `uniffi` (MPL-2.0), `rusqlite` (MIT) + SQLite (Public Domain), `printpdf` (MIT), `chrono`/`serde`/`thiserror` (MIT/Apache-2.0), Jetpack Compose / Material 3 / Vico / OkHttp (Apache-2.0), `jna` (Apache-2.0/LGPL-2.1), `bleak` & `rich` (MIT), and optional `play-services-auth` (Google Play Services Terms, isolated in `DriveSyncManager.kt`).
+- **Core Libraries:** `uniffi` (MPL-2.0), `rusqlite` (MIT) + SQLite (Public Domain), `printpdf` (MIT), `chrono`/`serde`/`thiserror` (MIT/Apache-2.0), Jetpack Compose / Material 3 / Vico (Apache-2.0), `jna` (Apache-2.0/LGPL-2.1), and `bleak` & `rich` (MIT). **100% FOSS — zero proprietary Google Play Services SDKs and zero `INTERNET` permission.**
 - **UI & Report Design:** Original Jetpack Compose UI following Human Interface Guidelines usability/accessibility principles (`wondelai/skills/ios-hig-design`, MIT) and original pure-Rust vector PDF report layout with Body Weigh artwork.
 - **Scientific References:** Peer-reviewed body composition, metabolic, and nutrition equations documented in [docs/body-composition-literature.md](docs/body-composition-literature.md).

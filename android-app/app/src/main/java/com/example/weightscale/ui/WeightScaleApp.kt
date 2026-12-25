@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
@@ -312,7 +313,8 @@ fun WeightScaleApp(
     onUnpairDevice: () -> Unit,
     onDeleteRecord: (Long) -> Unit,
     onExportPdf: () -> Unit,
-    onBackupDrive: () -> Unit,
+    onBackupDatabase: () -> Unit,
+    onRestoreDatabase: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     var selectedTab by remember { mutableStateOf(0) }
@@ -320,6 +322,7 @@ fun WeightScaleApp(
     var showMethodologySheet by remember { mutableStateOf(false) }
     var recordPendingDelete by remember { mutableStateOf<WeightRecord?>(null) }
     var showUnpairConfirm by remember { mutableStateOf(false) }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -511,9 +514,12 @@ fun WeightScaleApp(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onExportPdf()
                     },
-                    onBackupDrive = {
+                    onBackupDatabase = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onBackupDrive()
+                        onBackupDatabase()
+                    },
+                    onRequestRestoreDatabase = {
+                        showRestoreConfirm = true
                     },
                 )
             }
@@ -566,6 +572,37 @@ fun WeightScaleApp(
                 },
                 dismissButton = {
                     TextButton(onClick = { recordPendingDelete = null }) {
+                        Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                    }
+                },
+            )
+        }
+
+        // HIG Destructive Confirmation Alert: Restore database backup
+        if (showRestoreConfirm) {
+            AlertDialog(
+                onDismissRequest = { showRestoreConfirm = false },
+                title = { Text("Restore Database Backup?", style = MaterialTheme.typography.titleMedium) },
+                text = {
+                    Text(
+                        text = "Select a Body Weigh .db backup file from Google Drive or local storage. This will replace your current local profiles and weigh-in history.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showRestoreConfirm = false
+                            onRestoreDatabase()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.systemRed),
+                    ) {
+                        Text("Choose Backup", style = MaterialTheme.typography.labelLarge)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRestoreConfirm = false }) {
                         Text("Cancel", style = MaterialTheme.typography.labelLarge)
                     }
                 },
@@ -1495,7 +1532,8 @@ private fun TrendsHistoryScreen(
     onSelectTimeframe: (Timeframe) -> Unit,
     onRequestDeleteRecord: (WeightRecord) -> Unit,
     onExportPdf: () -> Unit,
-    onBackupDrive: () -> Unit,
+    onBackupDatabase: () -> Unit,
+    onRequestRestoreDatabase: () -> Unit,
 ) {
     val colors = LocalHigColors.current
     LazyColumn(
@@ -1551,14 +1589,14 @@ private fun TrendsHistoryScreen(
             }
         }
 
-        // Primary action filled with tint, secondary outlined (HIG button hierarchy)
+        // Primary action filled with tint; Backup & Restore via Android Storage Access Framework (Google Drive / Files)
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = onExportPdf,
                     enabled = records.isNotEmpty(),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -1567,19 +1605,32 @@ private fun TrendsHistoryScreen(
                     ),
                 ) {
                     Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export PDF", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Export PDF Report", style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedButton(
-                    onClick = onBackupDrive,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(Icons.Default.CloudUpload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Drive Backup", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onBackupDatabase,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Backup DB", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = onRequestRestoreDatabase,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Restore DB", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }

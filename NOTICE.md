@@ -46,8 +46,8 @@ The AC 27 BLE protocol framing and the **WLA07** bioelectrical impedance body co
 | **Kotlin Standard Library & `kotlinx-coroutines-android`** | `Apache-2.0` | Language runtime and asynchronous BLE / database coroutines |
 | **Java Native Access (`net.java.dev.jna:jna`)** | `Apache-2.0 OR LGPL-2.1` | Native shared library bridge required by UniFFI Kotlin bindings |
 | **Vico (`com.patrykandpatrick.vico:compose-m3`, `core`)** | `Apache-2.0` | Interactive weight trend charts |
-| **OkHttp (`com.squareup.okhttp3:okhttp`)** | `Apache-2.0` | Direct HTTPS multipart upload for optional Google Drive backup |
-| **Google Play Services Auth (`play-services-auth`)** | Google Android SDK / Play Services Terms | Optional user-initiated Google OAuth (`drive.file` scope) in `DriveSyncManager.kt` *(Note: This dependency is proprietary Google Play Services; for strictly 100% FOSS distributions such as F-Droid, `DriveSyncManager.kt` and the `play-services-auth` dependency can be removed without affecting any offline feature.)* |
+
+*Privacy & FOSS Note: **Body Weigh** uses Android's native Storage Access Framework (`CreateDocument` / `OpenDocument`) for database backup and restore (supporting Google Drive, Downloads, SD card, and any document provider) — it includes **zero proprietary Google Play Services SDKs** and requests **no `INTERNET` permission**.*
 
 ---
 
